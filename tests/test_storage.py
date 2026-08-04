@@ -1,0 +1,106 @@
+"""Storage tests — LANBENCH_DATA_DIR redirects all files to a temp dir."""
+
+from __future__ import annotations
+
+import pytest
+
+from lan_speed_checker import storage
+
+
+@pytest.fixture(autouse=True)
+def _isolated_data_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("LANBENCH_DATA_DIR", str(tmp_path))
+    return tmp_path
+
+
+def test_servers_roundtrip():
+    assert storage.load_servers() == []
+    storage.add_server("office", "192.168.1.10", 5201)
+    storage.add_server("lab", "10.0.0.5", 5202)
+    servers = storage.load_servers()
+    assert {s["host"] for s in servers} == {"192.168.1.10", "10.0.0.5"}
+
+
+def test_add_server_dedupes_same_endpoint():
+    storage.add_server("first", "192.168.1.10", 5201)
+    storage.add_server("second", "192.168.1.10", 5201)
+    servers = storage.load_servers()
+    assert len(servers) == 1
+    assert servers[0]["name"] == "second"
+
+
+def test_remove_server():
+    storage.add_server("office", "192.168.1.10", 5201)
+    storage.remove_server("192.168.1.10", 5201)
+    assert storage.load_servers() == []
+
+
+def test_results_append_and_load():
+    storage.append_result("office", "192.168.1.10", 5201, "upload", 940.5, 4, None)
+    storage.append_result("office", "192.168.1.10", 5201, "download", None, None, "failed")
+    rows = storage.load_results()
+    assert len(rows) == 2
+    assert rows[0]["mbps"] == "940.5"
+    assert rows[1]["error"] == "failed"
+    assert rows[1]["mbps"] == ""
+
+
+def test_settings_defaults_and_save():
+    assert storage.load_settings()["max_mbps"] == 1000
+    storage.save_settings({"max_mbps": 2500})
+    assert storage.load_settings()["max_mbps"] == 2500
+
+
+def test_settings_rejects_invalid_max():
+    saved = storage.save_settings({"max_mbps": "not-a-number"})
+    assert saved["max_mbps"] == 1000
+
+
+def test_parse_bulk_servers_formats():
+    text = """
+    # コメント行は無視
+    192.168.1.1,コアルーター
+    192.168.1.2, L2スイッチ 1F
+    192.168.1.10 会議室AP
+    10.0.0.5:5202,計測サーバー
+
+    192.168.1.20
+    """
+    entries = storage.parse_bulk_servers(text)
+    assert len(entries) == 5
+    assert entries[0] == {"name": "コアルーター", "host": "192.168.1.1", "port": 5201}
+    assert entries[1]["name"] == "L2スイッチ 1F"
+    assert entries[2] == {"name": "会議室AP", "host": "192.168.1.10", "port": 5201}
+    assert entries[3] == {"name": "計測サーバー", "host": "10.0.0.5", "port": 5202}
+    assert entries[4]["name"] == "192.168.1.20"  # memo defaults to host
+
+
+def test_add_servers_bulk_dedupes():
+    storage.add_server("old", "192.168.1.1", 5201)
+    storage.add_servers_bulk(
+        [
+            {"name": "router", "host": "192.168.1.1", "port": 5201},  # replaces "old"
+            {"name": "sw", "host": "192.168.1.2", "port": 5201},
+        ]
+    )
+    servers = storage.load_servers()
+    assert len(servers) == 2
+    router = next(s for s in servers if s["host"] == "192.168.1.1")
+    assert router["name"] == "router"
+
+
+def test_ping_results_append_and_load():
+    storage.append_ping_result(
+        "router", "192.168.1.1", sent=10, received=9, loss_pct=10.0,
+        rtt_min=1, rtt_avg=2.5, rtt_max=8, hops=1, note="lobby AP",
+    )
+    storage.append_ping_result(
+        "dead", "10.0.0.9", sent=5, received=0, loss_pct=100.0,
+        rtt_min=None, rtt_avg=None, rtt_max=None, hops=None, note="",
+    )
+    rows = storage.load_ping_results()
+    assert len(rows) == 2
+    assert rows[0]["received"] == "9"
+    assert rows[0]["note"] == "lobby AP"
+    assert rows[1]["loss_pct"] == "100.0"
+    assert rows[1]["rtt_avg"] == ""

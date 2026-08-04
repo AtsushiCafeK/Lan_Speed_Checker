@@ -216,3 +216,17 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ===== LAN Bench project (overrides for the generic template above) =====
+# The template ignores build/ and *.spec; keep our PyInstaller entry + spec.
+!build/
+!build/lanbench_entry.py
+!build/LANBench.spec
+# ...but still ignore the PyInstaller intermediate/work output (dist/ stays ignored above).
+build/_work/
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
