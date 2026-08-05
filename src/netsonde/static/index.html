@@ -281,6 +281,9 @@
         <button class="btn" id="pingStop" disabled>■ STOP</button>
       </div>
       <div class="row" style="margin-top:10px">
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--amber-dim)">
+          <input type="checkbox" id="pingDoTrace" style="width:auto" /> tracert も実行(経路を記録)
+        </label>
         <div class="field">
           <label>開始予約 (時刻)</label>
           <input class="port" id="pingSchedule" type="time" style="width:120px" />
@@ -289,7 +292,7 @@
         <span class="export-msg" id="pingSchedMsg"></span>
       </div>
       <p class="muted" style="margin-top:8px;font-size:11px">
-        STOP で経路(tracert)を自動取得し、セッションを「記録」に保存します。予約時刻になると自動で START します。
+        「tracert も実行」を ON にすると、STOP 時に経路も取得して記録に含めます(TXTエクスポートにも出力)。予約時刻になると自動で START します。
       </p>
     </div>
 
@@ -594,32 +597,46 @@ document.getElementById("measureBtn").addEventListener("click", async () => {
   btn.disabled = true;
   hideBanner();
   setGauge(null);
+  document.getElementById("mbpsNum").textContent = "--";
   document.getElementById("rSent").textContent = "…";
   document.getElementById("rRecv").textContent = "…";
   document.getElementById("rHops").textContent = "…";
 
-  // Elapsed timer so long (minutes-scale) runs show progress.
-  // "both" runs two iperf passes, so the expected total is ~2× the duration.
-  const total = direction === "both" ? duration * 2 : duration;
-  const started = Date.now();
-  const tick = () => {
-    const s = Math.floor((Date.now() - started) / 1000);
-    btn.textContent = `計測中 ${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")} / ${total}s`;
-  };
-  tick();
-  const elapsed = setInterval(tick, 1000);
+  const phaseJp = p => ({ start: "準備", upload: "上り", download: "下り", traceroute: "経路" }[p] || "");
+  const fmtG = v => (v >= 100 ? Math.round(v) : v.toFixed(1));
 
   try {
-    const r = await fetch("/api/measure", {
+    // Start the run, then poll progress so the gauge updates live each second.
+    const s = await fetch("/api/measure/start", {
       method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({host, port, duration, direction, name: host})
     });
-    const d = await r.json();
-    renderMeasure(d);
+    if (!s.ok) {
+      const e = await s.json().catch(() => ({}));
+      showBanner("err", e.error || "計測を開始できませんでした。");
+      return;
+    }
+
+    while (true) {
+      await new Promise(r => setTimeout(r, 500));
+      let p;
+      try { p = await (await fetch("/api/measure/progress")).json(); }
+      catch (e) { continue; }
+
+      if (p.current_mbps != null) {
+        setGauge(p.current_mbps);
+        document.getElementById("mbpsNum").textContent = fmtG(p.current_mbps);
+      }
+      const ph = phaseJp(p.phase);
+      if (!p.done) {
+        document.getElementById("scaleLabel").textContent = `${ph} 計測中 · 0–${maxMbps}`;
+        btn.textContent = `計測中 ${ph}${p.current_mbps != null ? " " + fmtG(p.current_mbps) + " Mbps" : "…"}`;
+      }
+      if (p.done) { renderMeasure(p); break; }
+    }
   } catch (e) {
     showBanner("err", "計測に失敗しました: " + e);
   } finally {
-    clearInterval(elapsed);
     btn.disabled = false; btn.textContent = "▶ MEASURE";
   }
 });
@@ -874,8 +891,12 @@ document.getElementById("pingStop").addEventListener("click", async () => {
   const st = pingState;
   if (!st || !st.sent) return;
 
-  // Auto tracert, then save the session record.
-  const hops = await runPingTrace(st.host);
+  // Run tracert only when the checkbox is on; include the full hops in the record.
+  let traceHops = null;
+  if (document.getElementById("pingDoTrace").checked) {
+    traceHops = await runPingTrace(st.host);
+  }
+  const hopCount = traceHops ? traceHops.length : null;
   const avg = st.rtts.length ? Math.round((st.sum / st.rtts.length) * 10) / 10 : null;
   const loss = Math.round(((st.sent - st.recv) / st.sent) * 1000) / 10;
   await fetch("/api/ping/save", {
@@ -883,10 +904,10 @@ document.getElementById("pingStop").addEventListener("click", async () => {
     body: JSON.stringify({
       name: st.host, host: st.host, sent: st.sent, received: st.recv,
       loss_pct: loss, rtt_min: st.min, rtt_avg: avg, rtt_max: st.max,
-      hops: hops, note: st.note
+      hops: hopCount, note: st.note, trace: traceHops
     })
   });
-  setPingBanner("warn", "セッションを記録に保存しました。");
+  setPingBanner("warn", traceHops ? "セッション(経路つき)を記録に保存しました。" : "セッションを記録に保存しました。");
   loadPingRecords();
 });
 
@@ -913,7 +934,7 @@ async function runPingTrace(host) {
         const cls = h.timeout ? ' class="timeout"' : "";
         tbody.innerHTML += `<tr><td>${h.hop}</td><td>${h.host || "*"}</td><td>${h.ip || "—"}</td><td${cls}><span class="hop-times">${times}</span></td></tr>`;
       });
-      return hops.length;
+      return hops;
     }
     tbody.innerHTML = `<tr><td colspan="4" class="empty">${tr.error || "経路を取得できませんでした。"}</td></tr>`;
     return null;

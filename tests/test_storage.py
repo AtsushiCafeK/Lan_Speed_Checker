@@ -98,6 +98,23 @@ def test_render_results_report_includes_rows():
     assert "940.5 Mbps" in report
 
 
+def test_ping_result_with_trace_in_report():
+    hops = [
+        {"hop": 1, "host": "gw", "ip": "192.168.1.1", "times_ms": [1, 1, 1], "timeout": False},
+        {"hop": 2, "host": "*", "ip": None, "times_ms": [], "timeout": True},
+    ]
+    storage.append_ping_result(
+        "router", "192.168.1.1", sent=3, received=3, loss_pct=0.0,
+        rtt_min=1, rtt_avg=1, rtt_max=1, hops=2, note="", trace=hops,
+    )
+    rows = storage.load_ping_results()
+    assert rows[-1]["trace"]  # JSON string stored
+    report = storage.render_ping_report()
+    assert "経路 (tracert):" in report
+    assert "192.168.1.1" in report
+    assert "* * *" in report  # timed-out hop rendered
+
+
 def test_render_ping_report_includes_rows_and_note():
     storage.append_ping_result(
         "router", "192.168.1.1", sent=4, received=3, loss_pct=25.0,

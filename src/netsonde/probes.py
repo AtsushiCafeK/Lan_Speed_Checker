@@ -191,6 +191,117 @@ def _parse_iperf_json(stdout: str, stderr: str, reverse: bool) -> dict[str, Any]
     }
 
 
+def _bps_to_mbps(section: dict[str, Any] | None) -> float | None:
+    bps = (section or {}).get("bits_per_second")
+    return round(bps / 1_000_000, 2) if isinstance(bps, (int, float)) else None
+
+
+def _consume_iperf_stream(lines, reverse: bool, on_interval=None) -> dict[str, Any]:
+    """Parse iperf3 ``--json-stream`` (line-delimited JSON) into a summary.
+
+    Each ``interval`` event carries a per-second ``sum.bits_per_second`` — passed
+    to *on_interval(mbps, elapsed_seconds)* for live UI updates. The ``end`` event
+    carries the final ``sum_sent`` / ``sum_received``. ``error`` events (e.g.
+    connection refused) set the error message.
+    """
+    error = None
+    sent = recv = None
+    for raw in lines:
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        event = obj.get("event")
+        data = obj.get("data") or {}
+        if event == "interval":
+            bps = (data.get("sum") or {}).get("bits_per_second")
+            if isinstance(bps, (int, float)) and on_interval is not None:
+                on_interval(round(bps / 1_000_000, 2), (data.get("sum") or {}).get("end"))
+        elif event == "error":
+            error = data if isinstance(data, str) else str(data)
+        elif event == "end":
+            sent = _bps_to_mbps(data.get("sum_sent"))
+            recv = _bps_to_mbps(data.get("sum_received"))
+
+    primary = recv if recv is not None else sent
+    ok = primary is not None and error is None
+    return {
+        "ok": ok,
+        "mbps": primary,
+        "sent_mbps": sent,
+        "recv_mbps": recv,
+        "reverse": reverse,
+        "error": error or (None if ok else "iperf3 から帯域値を取得できませんでした。"),
+    }
+
+
+def run_iperf_stream(
+    server: str,
+    port: int = IPERF_DEFAULT_PORT,
+    duration: int = 10,
+    reverse: bool = False,
+    iperf_path: str | None = None,
+    on_interval=None,
+) -> dict[str, Any]:
+    """Like :func:`run_iperf`, but streams per-second results via ``--json-stream``.
+
+    *on_interval(mbps, elapsed_seconds)* is called for each 1-second interval so
+    the GUI gauge can update live. Returns the same summary dict as ``run_iperf``.
+    """
+    exe = iperf_path or find_exe("iperf3")
+    if not exe:
+        return {
+            "ok": False,
+            "mbps": None,
+            "sent_mbps": None,
+            "recv_mbps": None,
+            "reverse": reverse,
+            "error": (
+                "iperf3.exe が見つかりません。exe と同じフォルダに置くか、"
+                "PATH を通してください。"
+            ),
+        }
+
+    cmd = [exe, "-c", server, "-p", str(port), "-t", str(duration), "--json-stream"]
+    if reverse:
+        cmd.append("-R")
+
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding=_console_encoding(),
+            errors="replace",
+            creationflags=CREATE_NO_WINDOW,
+            bufsize=1,
+        )
+    except FileNotFoundError:
+        return {
+            "ok": False,
+            "mbps": None,
+            "sent_mbps": None,
+            "recv_mbps": None,
+            "reverse": reverse,
+            "error": f"iperf3 を実行できませんでした: {exe}",
+        }
+
+    try:
+        result = _consume_iperf_stream(proc.stdout, reverse, on_interval)
+    finally:
+        if proc.stdout:
+            proc.stdout.close()
+        try:
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    return result
+
+
 _HOP_RE = re.compile(r"^\s*(\d+)\s+(.*\S)\s*$")
 _MS_RE = re.compile(r"<?\s*(\d+)\s*ms", re.IGNORECASE)
 _IPV4_RE = re.compile(r"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})")

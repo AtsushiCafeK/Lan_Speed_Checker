@@ -98,7 +98,7 @@ iperf3 -s
 1. 「登録サーバー」から選ぶ、または「ホスト / IP」に直接入力
 2. **方向**(**UP**=上り / **DOWN**=下り `-R` / **両方**)・**実行時間**を指定。実行時間は単位を **秒 / 分** で切り替えられ、**5分・10分**などの長時間計測も可能(内部で iperf3 `-t` の秒数に換算)。
    iperf3 の1回のテストは片方向のみを測るため、**両方**は上り・下りを **2回に分けて計測**します(所要時間は約2倍)。結果パネルの「上り Upload / 下り Download」は実測した方向のみ数値表示、未計測の方向は「—」
-3. **▶ MEASURE** — ゲージに Mbps、下に UP/DOWN 値とホップ数、経路パネルに `tracert` 結果。長時間実行中はボタンに経過時間を表示
+3. **▶ MEASURE** — 計測中はゲージの針・数字が**毎秒リアルタイム更新**(iperf3 `--json-stream` を利用)。完了時に下へ UP/DOWN 値とホップ数、経路パネルに `tracert` 結果を表示
 4. **開始予約**: 「開始予約 (時刻)」に時刻を入れて **予約** → 指定時刻に自動で計測開始(カウントダウン表示、**予約取消**で解除。アプリは開いたままにしておく)
 5. 失敗時はエラーバナー表示(iperf3 未検出・接続不可・経路失敗などを区別)
 
@@ -106,7 +106,7 @@ iperf3 -s
 
 1. 相手を選択 / 入力、必要なら **間隔(ms)** と **メモ**(例「会議室AP 疎通確認」)を設定
 2. **▶ START** — 連続 ping。送信 / 受信 / **ロス%** / min・avg・max・現在 RTT をライブ集計、RTT スパークライン(ロスは赤バー)と応答ログを表示
-3. **■ STOP** — 経路(`tracert`)を自動取得し、そのセッションを「記録」に保存
+3. **■ STOP** — セッションを「記録」に保存。**「tracert も実行」に☑**を入れておくと、STOP 時に経路も取得して記録に含め、**TXTエクスポートにも経路ログが出力**されます(未チェックなら tracert は実行しません)
 4. **開始予約**: 時刻を指定して **予約** すると、その時刻に自動で連続 ping を START(**TXTエクスポート**は記録セクション右上のボタンから)
 
 ### 一括(まとめて登録 + 全台 Ping)
@@ -185,7 +185,8 @@ poetry run pyinstaller build/NetSonde.spec
 
 - **バックエンド**: Flask アプリを `127.0.0.1` の空きポートで起動(バックグラウンドスレッド)。フロントは同一オリジンの JSON API を叩きます。
 - **フロントエンド**: `static/index.html`(HTML/CSS/JS を 1 ファイルに内包)。pywebview のネイティブウィンドウで表示。ウィンドウを閉じると Flask も停止します。
-- **計測ロジック**(`probes.py`): iperf3(`-J` JSON 解析)/ `tracert` / `ping` を `subprocess` で実行。全て `CREATE_NO_WINDOW`。`tracert`/`ping` の出力は OEM コードページでデコード(日本語 Windows 対応)。
+- **計測ロジック**(`probes.py`): iperf3(`--json-stream` で毎秒の区間値を逐次取得、`-J` 一括版も保持)/ `tracert` / `ping` を `subprocess` で実行。全て `CREATE_NO_WINDOW`。`tracert`/`ping` の出力は OEM コードページでデコード(日本語 Windows 対応)。
+- **ライブ計測**: `/api/measure/start` がバックグラウンドスレッドで iperf3 を回し、フロントは `/api/measure/progress` をポーリングしてゲージを毎秒更新。
 - **保存**(`storage.py`): データは `%APPDATA%\NetSonde\`。環境変数 `NETSONDE_DATA_DIR` で上書き可(テストで使用)。
 
 ### API エンドポイント
@@ -193,7 +194,9 @@ poetry run pyinstaller build/NetSonde.spec
 | メソッド | パス | 用途 |
 | --- | --- | --- |
 | GET | `/api/state` | 登録サーバー・設定・iperf3 検出状況 |
-| POST | `/api/measure` | 帯域(iperf3)+ 経路(tracert) |
+| POST | `/api/measure/start` | 計測を開始(バックグラウンド実行) |
+| GET | `/api/measure/progress` | 計測の進捗・区間値・最終結果(ポーリング) |
+| POST | `/api/measure` | 帯域(iperf3)+ 経路(tracert)。ブロッキング版(CLI/後方互換) |
 | POST | `/api/ping` | 単発 ping(1 回) |
 | POST | `/api/ping/batch` | 指定回数 ping の集計(一括タブ) |
 | POST | `/api/traceroute` | 経路のみ取得 |

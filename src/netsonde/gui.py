@@ -10,6 +10,7 @@ background thread; pywebview opens a native window pointed at it.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import threading
@@ -150,6 +151,7 @@ def api_ping_save() -> Any:
         rtt_max=body.get("rtt_max"),
         hops=body.get("hops"),
         note=(body.get("note") or "").strip(),
+        trace=body.get("trace") if isinstance(body.get("trace"), list) else None,
     )
     return jsonify({"saved": row})
 
@@ -171,17 +173,41 @@ def api_export_ping() -> Any:
     return jsonify({"path": str(path), "count": len(storage.load_ping_results())})
 
 
+def _open_in_explorer(folder: Path) -> bool:
+    """Open *folder* in Windows Explorer. Returns whether it opened.
+
+    ``os.startfile`` is the canonical way and — unlike ``explorer.exe`` — raises
+    on real failure, giving us a true success signal. ``CoInitialize`` is a
+    defensive no-op guard for the Flask worker thread. Falls back to ``cmd start``
+    (handles spaces in the path) if ``os.startfile`` is unavailable/raises.
+    """
+    path = os.path.normpath(str(folder))
+    try:
+        import ctypes
+
+        ctypes.windll.ole32.CoInitialize(None)  # type: ignore[attr-defined]
+    except Exception:
+        pass
+    try:
+        os.startfile(path)  # type: ignore[attr-defined]  # Windows only
+        return True
+    except OSError:
+        pass
+    try:
+        subprocess.run(
+            ["cmd", "/c", "start", "", path],
+            check=False,
+            creationflags=probes.CREATE_NO_WINDOW,
+        )
+        return True
+    except OSError:
+        return False
+
+
 @app.post("/api/export/reveal")
 def api_export_reveal() -> Any:
-    # Launch Explorer via a subprocess rather than os.startfile: this endpoint
-    # runs on a Flask worker thread where ShellExecute (os.startfile) fails with
-    # "location not found" because COM is not initialised on that thread.
     folder = storage.export_dir()
-    try:
-        subprocess.Popen(["explorer", str(folder)])
-    except OSError:
-        return jsonify({"opened": False, "path": str(folder)})
-    return jsonify({"opened": True, "path": str(folder)})
+    return jsonify({"opened": _open_in_explorer(folder), "path": str(folder)})
 
 
 @app.post("/api/measure")
@@ -248,6 +274,124 @@ def api_measure() -> Any:
             "both_failed": both_failed,
         }
     )
+
+
+# --------------------------------------------------------------------------- #
+# Live (streaming) measurement — the GUI polls /api/measure/progress so the
+# gauge updates every second instead of only when the whole run finishes.
+# --------------------------------------------------------------------------- #
+def _idle_measure_state() -> dict[str, Any]:
+    # All keys are pre-created so the polling endpoint never serialises a dict
+    # that the worker thread is growing.
+    return {
+        "running": False,
+        "done": True,
+        "phase": "idle",
+        "direction": None,
+        "host": None,
+        "current_mbps": None,
+        "elapsed": 0,
+        "upload": None,
+        "download": None,
+        "traceroute": None,
+        "iperf_ok": False,
+        "iperf_error": None,
+        "both_failed": False,
+        "error": None,
+    }
+
+
+_measure_lock = threading.Lock()
+_measure_state: dict[str, Any] = _idle_measure_state()
+
+
+def _run_measurement(state, host, port, duration, direction, name) -> None:
+    def on_interval(mbps, elapsed):
+        state["current_mbps"] = mbps
+        if elapsed is not None:
+            state["elapsed"] = round(elapsed, 1)
+
+    try:
+        upload = download = None
+        if direction in ("up", "both"):
+            state.update(phase="upload", current_mbps=None, elapsed=0)
+            upload = probes.run_iperf_stream(
+                host, port=port, duration=duration, reverse=False, on_interval=on_interval
+            )
+            state["upload"] = upload
+        if direction in ("down", "both"):
+            state.update(phase="download", current_mbps=None, elapsed=0)
+            download = probes.run_iperf_stream(
+                host, port=port, duration=duration, reverse=True, on_interval=on_interval
+            )
+            state["download"] = download
+
+        state.update(phase="traceroute", current_mbps=None)
+        trace = probes.run_traceroute(host)
+        state["traceroute"] = trace
+        hop_count = len(trace.get("hops", [])) if trace.get("ok") else None
+
+        for label, result in (("upload", upload), ("download", download)):
+            if result is not None:
+                storage.append_result(
+                    name=name,
+                    host=host,
+                    port=port,
+                    direction=label,
+                    mbps=result.get("mbps"),
+                    hops=hop_count,
+                    error=result.get("error") or trace.get("error"),
+                )
+
+        errors = []
+        if upload is not None and not upload.get("ok"):
+            errors.append("上り: " + str(upload.get("error")))
+        if download is not None and not download.get("ok"):
+            errors.append("下り: " + str(download.get("error")))
+        iperf_ok = (upload is not None and upload.get("ok")) or (
+            download is not None and download.get("ok")
+        )
+        state["iperf_ok"] = bool(iperf_ok)
+        state["iperf_error"] = " / ".join(errors) or None
+        state["both_failed"] = (not iperf_ok) and (not trace.get("ok"))
+    except Exception as exc:  # defensive: never leave the UI polling forever
+        state["error"] = str(exc)
+    finally:
+        state.update(phase="done", current_mbps=None, running=False, done=True)
+
+
+@app.post("/api/measure/start")
+def api_measure_start() -> Any:
+    global _measure_state
+    body = request.get_json(silent=True) or {}
+    host = (body.get("host") or "").strip()
+    if not host:
+        return jsonify({"error": "ホスト名がありません。"}), 400
+
+    with _measure_lock:
+        if _measure_state.get("running"):
+            return jsonify({"error": "計測中です。"}), 409
+        direction = (body.get("direction") or "").strip().lower()
+        if direction not in ("up", "down", "both"):
+            direction = "down" if body.get("reverse") else "up"
+        state = _idle_measure_state()
+        state.update(running=True, done=False, phase="start", direction=direction, host=host)
+        _measure_state = state
+
+    name = (body.get("name") or host).strip()
+    port = int(body.get("port") or probes.IPERF_DEFAULT_PORT)
+    duration = int(body.get("duration") or 10)
+    threading.Thread(
+        target=_run_measurement,
+        args=(state, host, port, duration, direction, name),
+        daemon=True,
+    ).start()
+    return jsonify({"started": True})
+
+
+@app.get("/api/measure/progress")
+def api_measure_progress() -> Any:
+    return jsonify(dict(_measure_state))
 
 
 class _ServerThread(threading.Thread):

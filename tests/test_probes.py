@@ -115,6 +115,48 @@ def test_run_iperf_reverse_appends_flag(monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
+# run_iperf_stream (--json-stream, live intervals)
+# --------------------------------------------------------------------------- #
+IPERF_STREAM_LINES = [
+    '{"event":"start","data":{}}',
+    '{"event":"interval","data":{"sum":{"end":1.0,"bits_per_second":940000000.0}}}',
+    '{"event":"interval","data":{"sum":{"end":2.0,"bits_per_second":950000000.0}}}',
+    '{"event":"end","data":{"sum_sent":{"bits_per_second":945000000.0},'
+    '"sum_received":{"bits_per_second":940000000.0}}}',
+]
+
+
+def test_consume_iperf_stream_intervals_and_summary():
+    seen = []
+    r = probes._consume_iperf_stream(
+        IPERF_STREAM_LINES, reverse=False, on_interval=lambda m, e: seen.append((m, e))
+    )
+    assert seen == [(940.0, 1.0), (950.0, 2.0)]  # live per-second callbacks
+    assert r["ok"] is True
+    assert r["recv_mbps"] == pytest.approx(940.0)
+    assert r["sent_mbps"] == pytest.approx(945.0)
+    assert r["mbps"] == pytest.approx(940.0)  # primary = receiver side
+
+
+def test_consume_iperf_stream_error():
+    lines = [
+        '{"event":"error","data":"unable to connect to server: Connection refused"}',
+        '{"event":"end","data":{}}',
+    ]
+    r = probes._consume_iperf_stream(lines, reverse=True)
+    assert r["ok"] is False
+    assert "Connection refused" in r["error"]
+    assert r["mbps"] is None
+
+
+def test_run_iperf_stream_missing_exe(monkeypatch):
+    monkeypatch.setattr(probes, "find_exe", lambda name: None)
+    r = probes.run_iperf_stream("10.0.0.2")
+    assert r["ok"] is False
+    assert "iperf3" in r["error"]
+
+
+# --------------------------------------------------------------------------- #
 # traceroute parsing
 # --------------------------------------------------------------------------- #
 TRACERT_SAMPLE = """

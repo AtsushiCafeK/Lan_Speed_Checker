@@ -47,6 +47,7 @@ PING_FIELDS = [
     "rtt_max",
     "hops",
     "note",
+    "trace",  # JSON-encoded traceroute hops (optional)
 ]
 
 
@@ -209,6 +210,7 @@ def append_ping_result(
     rtt_max: float | None,
     hops: int | None,
     note: str = "",
+    trace: list[dict[str, Any]] | None = None,
     timestamp: str | None = None,
 ) -> dict[str, Any]:
     row = {
@@ -223,6 +225,7 @@ def append_ping_result(
         "rtt_max": "" if rtt_max is None else rtt_max,
         "hops": "" if hops is None else hops,
         "note": note or "",
+        "trace": json.dumps(trace, ensure_ascii=False) if trace else "",
     }
     path = _path(PING_RESULTS_FILE)
     new_file = not path.is_file()
@@ -307,6 +310,23 @@ def render_ping_report() -> str:
         )
         if r.get("note"):
             lines.append(f"    メモ: {r['note']}")
+        if r.get("trace"):
+            try:
+                hops = json.loads(r["trace"])
+            except (json.JSONDecodeError, TypeError):
+                hops = []
+            if hops:
+                lines.append("    経路 (tracert):")
+                for h in hops:
+                    times = (
+                        "* * *"
+                        if h.get("timeout")
+                        else ("  ".join(f"{t}ms" for t in h.get("times_ms") or []) or "*")
+                    )
+                    host_ip = h.get("host") or "*"
+                    if h.get("ip") and h.get("ip") != h.get("host"):
+                        host_ip = f"{host_ip} [{h['ip']}]"
+                    lines.append(f"      {str(h.get('hop', '')):>2}  {host_ip:<28} {times}")
         lines.append("")
     return "\n".join(lines)
 
