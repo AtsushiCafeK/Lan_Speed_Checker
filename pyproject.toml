@@ -1,7 +1,7 @@
 [project]
-name = "lan-speed-checker"
-version = "0.1.0"
-description = "LAN 帯域(iperf3)と経路(traceroute)を計測する Windows 11 向けデスクトップアプリ"
+name = "netsonde"
+version = "0.2.0"
+description = "LAN 帯域(iperf3)・経路(traceroute)・疎通(ping)を計測する Windows 11 向けデスクトップアプリ"
 authors = [
     {name = "Atsushi",email = "atsushi.shindo@it-libero.jp"}
 ]
@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [tool.poetry]
-packages = [{include = "lan_speed_checker", from = "src"}]
+packages = [{include = "netsonde", from = "src"}]
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]

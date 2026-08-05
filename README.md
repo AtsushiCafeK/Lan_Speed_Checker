@@ -1,4 +1,4 @@
-# LAN BENCH
+# NetSonde
 
 LAN 内の **帯域(iperf3)**・**経路(traceroute)**・**疎通(ping)** を計測する Windows 11 向けデスクトップアプリ。
 Flask + [pywebview](https://pywebview.flowrl.com/) でネイティブウィンドウに表示し、PyInstaller で単一 exe に固められます。
@@ -10,14 +10,14 @@ UI はアンバー・フォスファー(琥珀色 CRT)風の計測器デザイ�
 
 | タブ | できること |
 | --- | --- |
-| **計測** | iperf3 で UP / DOWN(`-R`)方向の帯域を円弧ゲージ表示 + `tracert` で経路表示 |
-| **Ping** | 登録先へ**連続 ping**。RTT(min/avg/max)・ロス率・応答ログをライブ表示。STOP で経路を自動取得しセッション記録として保存 |
+| **計測** | iperf3 で UP / DOWN(`-R`)方向の帯域を円弧ゲージ表示 + `tracert` で経路表示。**実行時間を秒/分で指定**(5分・10分などの長時間計測)、**開始時刻の予約実行**対応 |
+| **Ping** | 登録先へ**連続 ping**。RTT(min/avg/max)・ロス率・応答ログをライブ表示。STOP で経路を自動取得しセッション記録として保存。**開始時刻の予約実行**対応 |
 | **一括** | `IP,メモ` を**複数行で一括登録** + 登録済み**全 IP へ指定回数ずつ一括 Ping**(台ごとに OK/NG 判定・記録保存) |
-| **履歴** | 帯域計測の履歴を推移グラフ + 一覧で表示 |
+| **履歴** | 帯域計測の履歴を推移グラフ + 一覧で表示。**TXT エクスポート**対応 |
 | **設定** | ゲージ上限(1G/2.5G/10G…)の変更、登録サーバーの管理、iperf3 検出状況の確認 |
 
 - 帯域計測ができない機器(L2スイッチ / AP / 家庭用ルーター等)でも、**Ping・一括タブで疎通確認**が可能
-- 設定・履歴は `%APPDATA%\LANBench\` に保存(exe を `Program Files` 等に置いても動作)
+- 設定・履歴は `%APPDATA%\NetSonde\` に保存(exe を `Program Files` 等に置いても動作)
 - `subprocess` 実行時にコンソール窓を出さない(`CREATE_NO_WINDOW`)
 
 ---
@@ -71,7 +71,7 @@ iperf3 --version
 
 <https://iperf.fr/iperf-download.php> の Windows 版 zip を取得し、`iperf3.exe` を次のいずれかに置きます:
 
-- `LANBench.exe`(開発時はリポジトリのルート)と**同じフォルダ**
+- `NetSonde.exe`(開発時はリポジトリのルート)と**同じフォルダ**
 - `PATH` の通ったフォルダ
 
 > ⚠️ iperf.fr の zip には `iperf3.exe` と **`cygwin1.dll`** が入っています。**必ず 2 つセットで同じフォルダ**に置いてください(dll が無いと起動しません)。Chocolatey 版はこの依存を自動で解決するため不要です。
@@ -91,20 +91,23 @@ iperf3 -s
 
 ## 使い方
 
-`poetry run python -m lan_speed_checker.gui` で起動します。ウィンドウ上部のタブで切り替えます。
+`poetry run python -m netsonde.gui` で起動します。ウィンドウ上部のタブで切り替えます。
 
 ### 計測(帯域 + 経路)
 
 1. 「登録サーバー」から選ぶ、または「ホスト / IP」に直接入力
-2. **方向**(UP=アップロード / DOWN=`-R` ダウンロード)・**秒数**を指定
-3. **▶ MEASURE** — ゲージに Mbps、下に UP/DOWN 値とホップ数、経路パネルに `tracert` 結果
-4. 失敗時はエラーバナー表示(iperf3 未検出・接続不可・経路失敗などを区別)
+2. **方向**(**UP**=上り / **DOWN**=下り `-R` / **両方**)・**実行時間**を指定。実行時間は単位を **秒 / 分** で切り替えられ、**5分・10分**などの長時間計測も可能(内部で iperf3 `-t` の秒数に換算)。
+   iperf3 の1回のテストは片方向のみを測るため、**両方**は上り・下りを **2回に分けて計測**します(所要時間は約2倍)。結果パネルの「上り Upload / 下り Download」は実測した方向のみ数値表示、未計測の方向は「—」
+3. **▶ MEASURE** — ゲージに Mbps、下に UP/DOWN 値とホップ数、経路パネルに `tracert` 結果。長時間実行中はボタンに経過時間を表示
+4. **開始予約**: 「開始予約 (時刻)」に時刻を入れて **予約** → 指定時刻に自動で計測開始(カウントダウン表示、**予約取消**で解除。アプリは開いたままにしておく)
+5. 失敗時はエラーバナー表示(iperf3 未検出・接続不可・経路失敗などを区別)
 
 ### Ping(疎通確認)
 
 1. 相手を選択 / 入力、必要なら **間隔(ms)** と **メモ**(例「会議室AP 疎通確認」)を設定
 2. **▶ START** — 連続 ping。送信 / 受信 / **ロス%** / min・avg・max・現在 RTT をライブ集計、RTT スパークライン(ロスは赤バー)と応答ログを表示
 3. **■ STOP** — 経路(`tracert`)を自動取得し、そのセッションを「記録」に保存
+4. **開始予約**: 時刻を指定して **予約** すると、その時刻に自動で連続 ping を START(**TXTエクスポート**は記録セクション右上のボタンから)
 
 ### 一括(まとめて登録 + 全台 Ping)
 
@@ -123,8 +126,10 @@ iperf3 -s
 
 ### 履歴 / 設定
 
-- **履歴**: 帯域計測の Mbps 推移グラフと明細一覧
+- **履歴**: 帯域計測の Mbps 推移グラフと明細一覧。**TXTエクスポート**で読みやすい整形テキストを保存(Ping タブの記録も同様にエクスポート可)
 - **設定**: ゲージ上限(Mbps)の変更、登録サーバーの一覧・削除、iperf3 検出状況
+
+> エクスポートした `.txt` は `%APPDATA%\NetSonde\exports\` に保存されます(「フォルダを開く」ボタンで一発表示)。UTF-8(BOM 付き)+ CRLF なので、メモ帳でそのまま開けます。
 
 ---
 
@@ -139,15 +144,15 @@ poetry install
 ### 起動
 
 ```bash
-poetry run python -m lan_speed_checker.gui        # GUI
+poetry run python -m netsonde.gui        # GUI
 ```
 
 ```bash
 # CLI(ヘッドレス)
-poetry run python -m lan_speed_checker.cli measure 192.168.1.10 -t 10   # 上り + 経路
-poetry run python -m lan_speed_checker.cli measure 192.168.1.10 -R      # 下り
-poetry run python -m lan_speed_checker.cli add-server office 192.168.1.10 5201
-poetry run python -m lan_speed_checker.cli servers
+poetry run python -m netsonde.cli measure 192.168.1.10 -t 10   # 上り + 経路
+poetry run python -m netsonde.cli measure 192.168.1.10 -R      # 下り
+poetry run python -m netsonde.cli add-server office 192.168.1.10 5201
+poetry run python -m netsonde.cli servers
 ```
 
 ### テスト / Lint
@@ -162,16 +167,16 @@ poetry run ruff check src tests
 ## exe のビルド(PyInstaller)
 
 ```bash
-poetry run pyinstaller build/LANBench.spec
+poetry run pyinstaller build/NetSonde.spec
 ```
 
-`dist/LANBench.exe`(単一 exe)が生成されます。配布時は iperf3 を PATH に通すか、`LANBench.exe` と同じフォルダに `iperf3.exe` を置いてください。
+`dist/NetSonde.exe`(単一 exe)が生成されます。配布時は iperf3 を PATH に通すか、`NetSonde.exe` と同じフォルダに `iperf3.exe` を置いてください。
 
-> `gui.py` は相対 import を使うため、PyInstaller のエントリには `build/lanbench_entry.py` を指定しています。spec を使わずワンライナーで試す場合:
+> `gui.py` は相対 import を使うため、PyInstaller のエントリには `build/netsonde_entry.py` を指定しています。spec を使わずワンライナーで試す場合:
 > ```bash
-> poetry run pyinstaller --onefile --windowed --name LANBench \
->   --add-data "src/lan_speed_checker/static;lan_speed_checker/static" \
->   build/lanbench_entry.py
+> poetry run pyinstaller --onefile --windowed --name NetSonde \
+>   --add-data "src/netsonde/static;netsonde/static" \
+>   build/netsonde_entry.py
 > ```
 
 ---
@@ -181,7 +186,7 @@ poetry run pyinstaller build/LANBench.spec
 - **バックエンド**: Flask アプリを `127.0.0.1` の空きポートで起動(バックグラウンドスレッド)。フロントは同一オリジンの JSON API を叩きます。
 - **フロントエンド**: `static/index.html`(HTML/CSS/JS を 1 ファイルに内包)。pywebview のネイティブウィンドウで表示。ウィンドウを閉じると Flask も停止します。
 - **計測ロジック**(`probes.py`): iperf3(`-J` JSON 解析)/ `tracert` / `ping` を `subprocess` で実行。全て `CREATE_NO_WINDOW`。`tracert`/`ping` の出力は OEM コードページでデコード(日本語 Windows 対応)。
-- **保存**(`storage.py`): データは `%APPDATA%\LANBench\`。環境変数 `LANBENCH_DATA_DIR` で上書き可(テストで使用)。
+- **保存**(`storage.py`): データは `%APPDATA%\NetSonde\`。環境変数 `NETSONDE_DATA_DIR` で上書き可(テストで使用)。
 
 ### API エンドポイント
 
@@ -195,6 +200,8 @@ poetry run pyinstaller build/LANBench.spec
 | POST | `/api/ping/save` | ping セッションを記録に保存 |
 | GET | `/api/ping/results` | ping 記録の取得 |
 | GET | `/api/results` | 帯域計測履歴の取得 |
+| POST | `/api/export/history` / `/api/export/ping` | 履歴 / 記録を TXT に書き出し |
+| POST | `/api/export/reveal` | エクスポートフォルダを開く |
 | POST | `/api/servers` / DELETE | サーバー追加 / 削除 |
 | POST | `/api/servers/bulk` | サーバー一括登録 |
 | POST | `/api/settings` | ゲージ上限などの保存 |
@@ -203,18 +210,19 @@ poetry run pyinstaller build/LANBench.spec
 
 | ファイル | 内容 | 場所 |
 | --- | --- | --- |
-| `servers.json` | 登録サーバー | `%APPDATA%\LANBench\` |
-| `results.csv` | 帯域計測の履歴 | `%APPDATA%\LANBench\` |
-| `ping_results.csv` | Ping / 一括のセッション記録 | `%APPDATA%\LANBench\` |
-| `settings.json` | ゲージ上限など | `%APPDATA%\LANBench\` |
+| `servers.json` | 登録サーバー | `%APPDATA%\NetSonde\` |
+| `results.csv` | 帯域計測の履歴 | `%APPDATA%\NetSonde\` |
+| `ping_results.csv` | Ping / 一括のセッション記録 | `%APPDATA%\NetSonde\` |
+| `settings.json` | ゲージ上限など | `%APPDATA%\NetSonde\` |
+| `exports\*.txt` | TXT エクスポート出力 | `%APPDATA%\NetSonde\exports\` |
 
 ### ディレクトリ構成
 
 ```
-lan-speed-checker/
+netsonde/
 ├── pyproject.toml / poetry.lock
 ├── README.md
-├── src/lan_speed_checker/
+├── src/netsonde/
 │   ├── gui.py          # Flask ルーティング + pywebview 起動
 │   ├── cli.py          # CLI 版
 │   ├── probes.py       # iperf3 / tracert / ping・find_exe
@@ -225,8 +233,8 @@ lan-speed-checker/
 │   ├── test_probes.py
 │   └── test_storage.py
 └── build/
-    ├── lanbench_entry.py   # PyInstaller エントリ
-    └── LANBench.spec       # 再現ビルド用 spec
+    ├── netsonde_entry.py   # PyInstaller エントリ
+    └── NetSonde.spec       # 再現ビルド用 spec
 ```
 
 ---

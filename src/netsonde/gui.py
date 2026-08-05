@@ -2,7 +2,7 @@
 
 Run in development with::
 
-    poetry run python -m lan_speed_checker.gui
+    poetry run python -m netsonde.gui
 
 The Flask server binds to an ephemeral port on ``127.0.0.1`` and runs on a
 background thread; pywebview opens a native window pointed at it.
@@ -10,6 +10,7 @@ background thread; pywebview opens a native window pointed at it.
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -28,7 +29,7 @@ def resource_path(*parts: str) -> Path:
     inside ``sys._MEIPASS``; in development it sits beside this module.
     """
     if getattr(sys, "frozen", False):
-        base = Path(getattr(sys, "_MEIPASS", "")) / "lan_speed_checker"
+        base = Path(getattr(sys, "_MEIPASS", "")) / "netsonde"
     else:
         base = Path(__file__).resolve().parent
     return base.joinpath(*parts)
@@ -158,6 +159,31 @@ def api_ping_results() -> Any:
     return jsonify({"results": storage.load_ping_results()})
 
 
+@app.post("/api/export/history")
+def api_export_history() -> Any:
+    path = storage.write_export("history", storage.render_results_report())
+    return jsonify({"path": str(path), "count": len(storage.load_results())})
+
+
+@app.post("/api/export/ping")
+def api_export_ping() -> Any:
+    path = storage.write_export("ping", storage.render_ping_report())
+    return jsonify({"path": str(path), "count": len(storage.load_ping_results())})
+
+
+@app.post("/api/export/reveal")
+def api_export_reveal() -> Any:
+    # Launch Explorer via a subprocess rather than os.startfile: this endpoint
+    # runs on a Flask worker thread where ShellExecute (os.startfile) fails with
+    # "location not found" because COM is not initialised on that thread.
+    folder = storage.export_dir()
+    try:
+        subprocess.Popen(["explorer", str(folder)])
+    except OSError:
+        return jsonify({"opened": False, "path": str(folder)})
+    return jsonify({"opened": True, "path": str(folder)})
+
+
 @app.post("/api/measure")
 def api_measure() -> Any:
     body = request.get_json(silent=True) or {}
@@ -168,29 +194,57 @@ def api_measure() -> Any:
     name = (body.get("name") or host).strip()
     port = int(body.get("port") or probes.IPERF_DEFAULT_PORT)
     duration = int(body.get("duration") or 10)
-    reverse = bool(body.get("reverse", False))
 
-    iperf = probes.run_iperf(host, port=port, duration=duration, reverse=reverse)
+    # direction: "up" (client->server), "down" (server->client, iperf -R), or
+    # "both". Each direction is a separate iperf3 run — a single run only ever
+    # measures one direction (sum_sent/sum_received are two views of the same
+    # stream, not independent up/down figures).
+    direction = (body.get("direction") or "").strip().lower()
+    if direction not in ("up", "down", "both"):
+        direction = "down" if body.get("reverse") else "up"  # backward compat
+
+    upload = None
+    download = None
+    if direction in ("up", "both"):
+        upload = probes.run_iperf(host, port=port, duration=duration, reverse=False)
+    if direction in ("down", "both"):
+        download = probes.run_iperf(host, port=port, duration=duration, reverse=True)
+
     trace = probes.run_traceroute(host)
-
-    direction = "download" if reverse else "upload"
     hop_count = len(trace.get("hops", [])) if trace.get("ok") else None
-    storage.append_result(
-        name=name,
-        host=host,
-        port=port,
-        direction=direction,
-        mbps=iperf.get("mbps"),
-        hops=hop_count,
-        error=iperf.get("error") or trace.get("error"),
-    )
 
-    both_failed = not iperf.get("ok") and not trace.get("ok")
+    # One history row per direction actually measured.
+    for label, result in (("upload", upload), ("download", download)):
+        if result is not None:
+            storage.append_result(
+                name=name,
+                host=host,
+                port=port,
+                direction=label,
+                mbps=result.get("mbps"),
+                hops=hop_count,
+                error=result.get("error") or trace.get("error"),
+            )
+
+    errors = []
+    if upload is not None and not upload.get("ok"):
+        errors.append("上り: " + str(upload.get("error")))
+    if download is not None and not download.get("ok"):
+        errors.append("下り: " + str(download.get("error")))
+
+    iperf_ok = (upload is not None and upload.get("ok")) or (
+        download is not None and download.get("ok")
+    )
+    both_failed = not iperf_ok and not trace.get("ok")
+
     return jsonify(
         {
-            "iperf": iperf,
-            "traceroute": trace,
             "direction": direction,
+            "upload": upload,
+            "download": download,
+            "iperf_ok": iperf_ok,
+            "iperf_error": " / ".join(errors) or None,
+            "traceroute": trace,
             "both_failed": both_failed,
         }
     )
@@ -218,7 +272,7 @@ def main() -> None:
     server.start()
 
     window = webview.create_window(
-        "LAN Bench",
+        "NetSonde",
         url=f"http://127.0.0.1:{server.port}/",
         width=960,
         height=760,

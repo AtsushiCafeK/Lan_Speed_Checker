@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from lan_speed_checker import probes
+from netsonde import probes
 
 
 def _completed(stdout: str = "", stderr: str = "", returncode: int = 0):

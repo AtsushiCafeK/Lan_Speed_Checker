@@ -26,7 +26,7 @@ def app_dir() -> Path:
 
     When frozen by PyInstaller this is the folder that contains the ``.exe``
     (so a user can drop ``iperf3.exe`` next to it). During development it is the
-    project root (two levels up from this file: ``src/lan_speed_checker``).
+    project root (two levels up from this file: ``src/netsonde``).
     """
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent

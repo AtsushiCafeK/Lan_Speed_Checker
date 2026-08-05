@@ -1,14 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for LAN Bench.
+"""PyInstaller spec for NetSonde.
 
 Reproducible build::
 
-    poetry run pyinstaller build/LANBench.spec
+    poetry run pyinstaller build/NetSonde.spec
 
 Notes:
-- Entry point is ``build/lanbench_entry.py`` (gui.py uses relative imports).
-- ``src`` is added to ``pathex`` so the ``lan_speed_checker`` package resolves.
-- The ``static`` folder is bundled to ``lan_speed_checker/static`` to match
+- Entry point is ``build/netsonde_entry.py`` (gui.py uses relative imports).
+- ``src`` is added to ``pathex`` so the ``netsonde`` package resolves.
+- The ``static`` folder is bundled to ``netsonde/static`` to match
   ``gui.resource_path``.
 - iperf3.exe is intentionally NOT bundled (licensing); users supply it.
 """
@@ -19,7 +19,7 @@ from PyInstaller.utils.hooks import collect_all
 
 ROOT = Path(SPECPATH).resolve().parent  # noqa: F821 (SPECPATH injected by PyInstaller)
 SRC = ROOT / "src"
-STATIC = SRC / "lan_speed_checker" / "static"
+STATIC = SRC / "netsonde" / "static"
 
 # Collect pywebview (and its Windows backend) plus the pythonnet/clr runtime.
 datas, binaries, hiddenimports = [], [], []
@@ -31,11 +31,11 @@ for pkg in ("webview", "clr_loader"):
 
 hiddenimports += ["clr", "webview.platforms.winforms", "webview.platforms.edgechromium"]
 
-datas += [(str(STATIC), "lan_speed_checker/static")]
+datas += [(str(STATIC), "netsonde/static")]
 
 
 a = Analysis(
-    [str(ROOT / "build" / "lanbench_entry.py")],
+    [str(ROOT / "build" / "netsonde_entry.py")],
     pathex=[str(SRC)],
     binaries=binaries,
     datas=datas,
@@ -55,7 +55,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name="LANBench",
+    name="NetSonde",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

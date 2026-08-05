@@ -2,9 +2,9 @@
 
 Examples::
 
-    poetry run python -m lan_speed_checker.cli measure 192.168.1.10
-    poetry run python -m lan_speed_checker.cli servers
-    poetry run python -m lan_speed_checker.cli add-server office 192.168.1.10
+    poetry run python -m netsonde.cli measure 192.168.1.10
+    poetry run python -m netsonde.cli servers
+    poetry run python -m netsonde.cli add-server office 192.168.1.10
 """
 
 from __future__ import annotations
@@ -74,7 +74,7 @@ def _cmd_add_server(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="lan-speed-checker",
+        prog="netsonde",
         description="LAN 帯域(iperf3)と経路(traceroute)を計測する CLI。",
     )
     sub = parser.add_subparsers(dest="command", required=True)

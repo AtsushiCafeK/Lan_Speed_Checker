@@ -1,15 +1,15 @@
-"""Storage tests — LANBENCH_DATA_DIR redirects all files to a temp dir."""
+"""Storage tests — NETSONDE_DATA_DIR redirects all files to a temp dir."""
 
 from __future__ import annotations
 
 import pytest
 
-from lan_speed_checker import storage
+from netsonde import storage
 
 
 @pytest.fixture(autouse=True)
 def _isolated_data_dir(tmp_path, monkeypatch):
-    monkeypatch.setenv("LANBENCH_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("NETSONDE_DATA_DIR", str(tmp_path))
     return tmp_path
 
 
@@ -87,6 +87,38 @@ def test_add_servers_bulk_dedupes():
     assert len(servers) == 2
     router = next(s for s in servers if s["host"] == "192.168.1.1")
     assert router["name"] == "router"
+
+
+def test_render_results_report_includes_rows():
+    storage.append_result("office", "192.168.1.10", 5201, "upload", 940.5, 4, None)
+    report = storage.render_results_report()
+    assert "帯域計測履歴" in report
+    assert "件数: 1" in report
+    assert "192.168.1.10" in report
+    assert "940.5 Mbps" in report
+
+
+def test_render_ping_report_includes_rows_and_note():
+    storage.append_ping_result(
+        "router", "192.168.1.1", sent=4, received=3, loss_pct=25.0,
+        rtt_min=1, rtt_avg=2.5, rtt_max=8, hops=2, note="lobby AP",
+    )
+    report = storage.render_ping_report()
+    assert "Ping / 一括 記録" in report
+    assert "送信/受信: 4/3" in report
+    assert "ロス: 25.0%" in report
+    assert "メモ: lobby AP" in report
+
+
+def test_write_export_creates_file():
+    path = storage.write_export("history", "hello\nworld")
+    assert path.exists()
+    assert path.suffix == ".txt"
+    assert path.parent.name == "exports"
+    # UTF-8 BOM + CRLF for Notepad friendliness
+    raw = path.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")
+    assert b"\r\n" in raw
 
 
 def test_ping_results_append_and_load():

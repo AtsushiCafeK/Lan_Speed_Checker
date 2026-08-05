@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>LAN BENCH</title>
+<title>NetSonde</title>
 <style>
   :root {
     --bg: #0d0a05;
@@ -119,6 +119,10 @@
   .muted { color: var(--amber-dim); }
   .section-title { font-size: 11px; letter-spacing: 0.22em; color: var(--amber-dim);
                    text-transform: uppercase; margin: 0 0 10px; }
+  .title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .title-row .section-title { margin: 0; }
+  .title-row .actions { display: flex; align-items: center; gap: 8px; }
+  .export-msg { font-size: 11px; color: var(--amber-dim); }
   .hop-times { color: var(--amber-bright); }
   .server-list { list-style: none; margin: 10px 0 0; padding: 0; }
   .server-list li { display: flex; justify-content: space-between; align-items: center;
@@ -158,7 +162,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>LAN&nbsp;BENCH<span class="sub">IPERF3 · TRACEROUTE INSTRUMENT</span></h1>
+    <h1>NetSonde<span class="sub">IPERF3 · PING · TRACEROUTE INSTRUMENT</span></h1>
     <div class="status" id="iperfStatus"><span class="dot off"></span>iperf3 確認中…</div>
   </header>
 
@@ -187,18 +191,33 @@
           <input class="port" id="port" value="5201" />
         </div>
         <div class="field">
-          <label>秒数</label>
-          <input class="dur" id="duration" value="10" />
+          <label>実行時間</label>
+          <div style="display:flex;gap:4px">
+            <input class="dur" id="duration" value="10" />
+            <select id="durationUnit" style="width:64px">
+              <option value="sec" selected>秒</option>
+              <option value="min">分</option>
+            </select>
+          </div>
         </div>
         <div class="field">
           <label>方向</label>
           <div class="toggle" id="dirToggle">
-            <button data-rev="false" class="on">UP</button>
-            <button data-rev="true">DOWN</button>
+            <button data-dir="up" class="on">UP</button>
+            <button data-dir="down">DOWN</button>
+            <button data-dir="both">両方</button>
           </div>
         </div>
         <button class="btn ghost" id="saveServer">＋ 登録</button>
         <button class="btn primary" id="measureBtn">▶ MEASURE</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div class="field">
+          <label>開始予約 (時刻)</label>
+          <input class="port" id="measureSchedule" type="time" style="width:120px" />
+        </div>
+        <button class="btn ghost" id="measureScheduleBtn">予約</button>
+        <span class="export-msg" id="measureSchedMsg"></span>
       </div>
     </div>
 
@@ -220,8 +239,8 @@
         <div>
           <div class="section-title">結果</div>
           <table>
-            <tr><td class="muted">Upload (sent)</td><td id="rSent">--</td></tr>
-            <tr><td class="muted">Download (recv)</td><td id="rRecv">--</td></tr>
+            <tr><td class="muted">上り Upload</td><td id="rSent">--</td></tr>
+            <tr><td class="muted">下り Download</td><td id="rRecv">--</td></tr>
             <tr><td class="muted">ホップ数</td><td id="rHops">--</td></tr>
           </table>
         </div>
@@ -261,8 +280,16 @@
         <button class="btn primary" id="pingStart">▶ START</button>
         <button class="btn" id="pingStop" disabled>■ STOP</button>
       </div>
+      <div class="row" style="margin-top:10px">
+        <div class="field">
+          <label>開始予約 (時刻)</label>
+          <input class="port" id="pingSchedule" type="time" style="width:120px" />
+        </div>
+        <button class="btn ghost" id="pingScheduleBtn">予約</button>
+        <span class="export-msg" id="pingSchedMsg"></span>
+      </div>
       <p class="muted" style="margin-top:8px;font-size:11px">
-        STOP で経路(tracert)を自動取得し、セッションを「記録」に保存します。
+        STOP で経路(tracert)を自動取得し、セッションを「記録」に保存します。予約時刻になると自動で START します。
       </p>
     </div>
 
@@ -296,7 +323,14 @@
     </div>
 
     <div class="panel">
-      <div class="section-title">記録(セッション)</div>
+      <div class="title-row">
+        <div class="section-title">記録(セッション)</div>
+        <div class="actions">
+          <span class="export-msg" id="pingExportMsg"></span>
+          <button class="btn ghost" id="exportPing">TXTエクスポート</button>
+          <button class="btn ghost" id="openExports2">フォルダを開く</button>
+        </div>
+      </div>
       <table id="pingRecords">
         <thead><tr><th>日時</th><th>相手</th><th>送/受</th><th>ロス</th><th>avg ms</th><th>ホップ</th><th>メモ</th></tr></thead>
         <tbody><tr><td colspan="7" class="empty">記録なし</td></tr></tbody>
@@ -352,7 +386,14 @@
       <canvas id="chart" width="840" height="220"></canvas>
     </div>
     <div class="panel">
-      <div class="section-title">計測履歴</div>
+      <div class="title-row">
+        <div class="section-title">計測履歴</div>
+        <div class="actions">
+          <span class="export-msg" id="histExportMsg"></span>
+          <button class="btn ghost" id="exportHistory">TXTエクスポート</button>
+          <button class="btn ghost" id="openExports1">フォルダを開く</button>
+        </div>
+      </div>
       <table id="histTable">
         <thead><tr><th>日時</th><th>サーバー</th><th>方向</th><th>Mbps</th><th>ホップ</th><th>備考</th></tr></thead>
         <tbody></tbody>
@@ -438,12 +479,12 @@ document.querySelectorAll(".tab").forEach(tab => {
 });
 
 // ---- Direction toggle ----
-let reverse = false;
+let direction = "up";  // "up" | "down" | "both"
 document.querySelectorAll("#dirToggle button").forEach(b => {
   b.addEventListener("click", () => {
     document.querySelectorAll("#dirToggle button").forEach(x => x.classList.remove("on"));
     b.classList.add("on");
-    reverse = b.dataset.rev === "true";
+    direction = b.dataset.dir;
   });
 });
 
@@ -545,39 +586,68 @@ document.getElementById("measureBtn").addEventListener("click", async () => {
   const host = document.getElementById("host").value.trim();
   if (!host) { showBanner("err", "ホストを入力してください。"); return; }
   const port = parseInt(document.getElementById("port").value, 10) || 5201;
-  const duration = parseInt(document.getElementById("duration").value, 10) || 10;
+  const durValue = parseInt(document.getElementById("duration").value, 10) || 10;
+  const unit = document.getElementById("durationUnit").value;
+  const duration = unit === "min" ? durValue * 60 : durValue;  // iperf3 -t is seconds
 
   const btn = document.getElementById("measureBtn");
-  btn.disabled = true; btn.textContent = "計測中…";
+  btn.disabled = true;
   hideBanner();
   setGauge(null);
   document.getElementById("rSent").textContent = "…";
   document.getElementById("rRecv").textContent = "…";
   document.getElementById("rHops").textContent = "…";
 
+  // Elapsed timer so long (minutes-scale) runs show progress.
+  // "both" runs two iperf passes, so the expected total is ~2× the duration.
+  const total = direction === "both" ? duration * 2 : duration;
+  const started = Date.now();
+  const tick = () => {
+    const s = Math.floor((Date.now() - started) / 1000);
+    btn.textContent = `計測中 ${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")} / ${total}s`;
+  };
+  tick();
+  const elapsed = setInterval(tick, 1000);
+
   try {
     const r = await fetch("/api/measure", {
       method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({host, port, duration, reverse, name: host})
+      body: JSON.stringify({host, port, duration, direction, name: host})
     });
     const d = await r.json();
     renderMeasure(d);
   } catch (e) {
     showBanner("err", "計測に失敗しました: " + e);
   } finally {
+    clearInterval(elapsed);
     btn.disabled = false; btn.textContent = "▶ MEASURE";
   }
 });
 
-function fmt(v) { return (v === null || v === undefined) ? "--" : v; }
+function dirCell(result) {
+  // result: the run_iperf object, or null if that direction was not measured.
+  if (result == null) return "—";
+  if (!result.ok) return "失敗";
+  return (result.mbps >= 100 ? Math.round(result.mbps) : result.mbps.toFixed(1)) + " Mbps";
+}
 
 function renderMeasure(d) {
-  const ip = d.iperf || {};
-  setGauge(ip.ok ? ip.mbps : null);
-  document.getElementById("mbpsNum").textContent = ip.ok ? (ip.mbps >= 100 ? Math.round(ip.mbps) : ip.mbps.toFixed(1)) : "--";
-  document.getElementById("scaleLabel").textContent = (d.direction === "download" ? "DOWNLOAD" : "UPLOAD") + " · 0–" + maxMbps;
-  document.getElementById("rSent").textContent = fmt(ip.sent_mbps) + (ip.sent_mbps != null ? " Mbps" : "");
-  document.getElementById("rRecv").textContent = fmt(ip.recv_mbps) + (ip.recv_mbps != null ? " Mbps" : "");
+  const up = d.upload, down = d.download;
+  const upM = up && up.ok ? up.mbps : null;
+  const downM = down && down.ok ? down.mbps : null;
+
+  // Gauge shows the tested direction; for "both" it shows the download.
+  let gaugeVal, label;
+  if (d.direction === "up") { gaugeVal = upM; label = "UPLOAD"; }
+  else if (d.direction === "down") { gaugeVal = downM; label = "DOWNLOAD"; }
+  else { gaugeVal = downM != null ? downM : upM; label = "UP+DOWN"; }
+
+  setGauge(gaugeVal);
+  document.getElementById("mbpsNum").textContent =
+    gaugeVal == null ? "--" : (gaugeVal >= 100 ? Math.round(gaugeVal) : gaugeVal.toFixed(1));
+  document.getElementById("scaleLabel").textContent = label + " · 0–" + maxMbps;
+  document.getElementById("rSent").textContent = dirCell(up);
+  document.getElementById("rRecv").textContent = dirCell(down);
 
   const tr = d.traceroute || {};
   const hops = tr.hops || [];
@@ -598,8 +668,10 @@ function renderMeasure(d) {
   // Banners
   if (d.both_failed) {
     showBanner("err", "帯域・経路の両方が失敗しました。ホスト/ポートや iperf3 サーバー起動状態を確認してください。");
-  } else if (!ip.ok) {
-    showBanner("err", "帯域計測に失敗: " + (ip.error || "不明なエラー"));
+  } else if (!d.iperf_ok) {
+    showBanner("err", "帯域計測に失敗: " + (d.iperf_error || "不明なエラー"));
+  } else if (d.iperf_error) {
+    showBanner("warn", "一部の方向が失敗: " + d.iperf_error);
   } else if (!tr.ok) {
     showBanner("warn", "経路取得に失敗: " + (tr.error || "不明なエラー"));
   } else {
@@ -974,6 +1046,78 @@ document.getElementById("sweepStart").addEventListener("click", async () => {
   const aborted = sweepAbort ? "(中止) " : "";
   banner.textContent = `${aborted}完了: ${targets.length}件中 応答${alive} / 無応答${targets.length - alive} / 一部ロス${lossy}` +
     (save ? " — 記録に保存しました。" : "");
+});
+
+// ---- TXT export ----
+async function exportTxt(kind, msgEl) {
+  msgEl.textContent = "エクスポート中…";
+  try {
+    const r = await fetch("/api/export/" + kind, {method: "POST"});
+    const d = await r.json();
+    msgEl.textContent = `保存: ${d.path}`;
+    msgEl.title = d.path;
+  } catch (e) {
+    msgEl.textContent = "エクスポートに失敗しました。";
+  }
+}
+async function revealExports() { try { await fetch("/api/export/reveal", {method: "POST"}); } catch (e) {} }
+
+document.getElementById("exportHistory").addEventListener("click", () =>
+  exportTxt("history", document.getElementById("histExportMsg")));
+document.getElementById("exportPing").addEventListener("click", () =>
+  exportTxt("ping", document.getElementById("pingExportMsg")));
+document.getElementById("openExports1").addEventListener("click", revealExports);
+document.getElementById("openExports2").addEventListener("click", revealExports);
+
+// ---- Scheduled start (予約実行) ----
+function pad2(n) { return String(n).padStart(2, "0"); }
+function nextTime(hhmm) {
+  const [h, m] = hhmm.split(":").map(Number);
+  const t = new Date();
+  t.setHours(h, m, 0, 0);
+  if (t <= new Date()) t.setDate(t.getDate() + 1);  // already past today -> next day
+  return t;
+}
+function fmtDur(ms) {
+  let s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600); s -= h * 3600;
+  const m = Math.floor(s / 60); s -= m * 60;
+  return `${pad2(h)}:${pad2(m)}:${pad2(s)}`;
+}
+function makeScheduler(timeInputId, btnId, msgId, fireFn) {
+  let timer = null, cd = null;
+  const btn = document.getElementById(btnId);
+  const msg = document.getElementById(msgId);
+  function cancel() {
+    if (timer) clearTimeout(timer);
+    if (cd) clearInterval(cd);
+    timer = null; cd = null;
+    btn.textContent = "予約"; msg.textContent = "";
+  }
+  btn.addEventListener("click", () => {
+    if (timer) { cancel(); return; }  // toggle: cancel a pending schedule
+    const t = document.getElementById(timeInputId).value;
+    if (!t) { msg.textContent = "開始時刻を入力してください。"; return; }
+    const target = nextTime(t);
+    btn.textContent = "予約取消";
+    const tick = () => {
+      const ms = target - new Date();
+      const nextDay = target.getDate() !== new Date().getDate() ? "翌" : "";
+      msg.textContent = ms <= 0
+        ? "開始します…"
+        : `${nextDay}${pad2(target.getHours())}:${pad2(target.getMinutes())} 開始まで ${fmtDur(ms)}`;
+    };
+    tick();
+    cd = setInterval(tick, 1000);
+    timer = setTimeout(() => { cancel(); fireFn(); }, Math.max(0, target - new Date()));
+  });
+}
+makeScheduler("measureSchedule", "measureScheduleBtn", "measureSchedMsg", () => {
+  const b = document.getElementById("measureBtn");
+  if (!b.disabled) b.click();
+});
+makeScheduler("pingSchedule", "pingScheduleBtn", "pingSchedMsg", () => {
+  if (!pingTimer) document.getElementById("pingStart").click();
 });
 
 // ---- init ----

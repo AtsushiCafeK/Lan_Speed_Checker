@@ -1,8 +1,8 @@
 """Persistent storage for servers, results and settings.
 
-Data lives under ``%APPDATA%\\LANBench\\`` on Windows so the app keeps working
+Data lives under ``%APPDATA%\\NetSonde\\`` on Windows so the app keeps working
 after being packaged into an exe placed in a read-only location such as
-``Program Files``. A ``LANBENCH_DATA_DIR`` environment variable overrides the
+``Program Files``. A ``NETSONDE_DATA_DIR`` environment variable overrides the
 location (used by the tests).
 """
 
@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-APP_NAME = "LANBench"
+APP_NAME = "NetSonde"
 
 SERVERS_FILE = "servers.json"
 RESULTS_FILE = "results.csv"
@@ -52,7 +52,7 @@ PING_FIELDS = [
 
 def data_dir() -> Path:
     """Return the writable data directory, creating it if needed."""
-    override = os.environ.get("LANBENCH_DATA_DIR")
+    override = os.environ.get("NETSONDE_DATA_DIR")
     if override:
         base = Path(override)
     else:
@@ -240,6 +240,86 @@ def load_ping_results() -> list[dict[str, Any]]:
         return []
     with path.open(newline="", encoding="utf-8") as fh:
         return list(csv.DictReader(fh))
+
+
+# --------------------------------------------------------------------------- #
+# Text export (human-readable reports)
+# --------------------------------------------------------------------------- #
+EXPORTS_DIR = "exports"
+
+
+def export_dir() -> Path:
+    d = data_dir() / EXPORTS_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _val(row: dict[str, Any], key: str, default: str = "--") -> str:
+    v = row.get(key)
+    return default if v is None or v == "" else str(v)
+
+
+def render_results_report() -> str:
+    """Build a readable text report of the bandwidth-measurement history."""
+    rows = load_results()
+    lines = [
+        "NetSonde — 帯域計測履歴 (results.csv)",
+        f"エクスポート日時: {datetime.now():%Y-%m-%d %H:%M:%S}",
+        f"件数: {len(rows)}",
+        "=" * 60,
+        "",
+    ]
+    if not rows:
+        lines.append("(履歴なし)")
+    for r in rows:
+        ts = _val(r, "timestamp", "").replace("T", " ")
+        lines.append(f"[{ts}] {r.get('name') or r.get('host')} ({_val(r, 'host', '')}:{_val(r, 'port', '')})")
+        lines.append(
+            f"    方向: {_val(r, 'direction', '-')}   "
+            f"帯域: {_val(r, 'mbps')} Mbps   ホップ: {_val(r, 'hops')}"
+        )
+        if r.get("error"):
+            lines.append(f"    エラー: {r['error']}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def render_ping_report() -> str:
+    """Build a readable text report of the ping / batch session records."""
+    rows = load_ping_results()
+    lines = [
+        "NetSonde — Ping / 一括 記録 (ping_results.csv)",
+        f"エクスポート日時: {datetime.now():%Y-%m-%d %H:%M:%S}",
+        f"件数: {len(rows)}",
+        "=" * 60,
+        "",
+    ]
+    if not rows:
+        lines.append("(記録なし)")
+    for r in rows:
+        ts = _val(r, "timestamp", "").replace("T", " ")
+        lines.append(f"[{ts}] {r.get('name') or r.get('host')} ({_val(r, 'host', '')})")
+        lines.append(
+            f"    送信/受信: {_val(r, 'sent', '0')}/{_val(r, 'received', '0')}   "
+            f"ロス: {_val(r, 'loss_pct', '0')}%   "
+            f"RTT min/avg/max: {_val(r, 'rtt_min')}/{_val(r, 'rtt_avg')}/{_val(r, 'rtt_max')} ms   "
+            f"ホップ: {_val(r, 'hops')}"
+        )
+        if r.get("note"):
+            lines.append(f"    メモ: {r['note']}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def write_export(basename: str, text: str) -> Path:
+    """Write *text* to a timestamped .txt in the exports folder (UTF-8 + BOM, CRLF).
+
+    UTF-8 with BOM and CRLF keep Japanese readable when opened in Notepad.
+    """
+    fname = f"netsonde_{basename}_{datetime.now():%Y%m%d_%H%M%S}.txt"
+    path = export_dir() / fname
+    path.write_text(text, encoding="utf-8-sig", newline="\r\n")
+    return path
 
 
 # --------------------------------------------------------------------------- #
