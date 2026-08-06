@@ -131,7 +131,8 @@ def api_traceroute() -> Any:
     host = (body.get("host") or "").strip()
     if not host:
         return jsonify({"error": "ホスト名がありません。"}), 400
-    return jsonify(probes.run_traceroute(host))
+    max_hops = int(body.get("max_hops") or 30)
+    return jsonify(probes.run_traceroute(host, max_hops=max_hops))
 
 
 @app.post("/api/ping/save")
@@ -171,6 +172,34 @@ def api_export_history() -> Any:
 def api_export_ping() -> Any:
     path = storage.write_export("ping", storage.render_ping_report())
     return jsonify({"path": str(path), "count": len(storage.load_ping_results())})
+
+
+@app.post("/api/trace/save")
+def api_trace_save() -> Any:
+    body = request.get_json(silent=True) or {}
+    host = (body.get("host") or "").strip()
+    if not host:
+        return jsonify({"error": "ホスト名がありません。"}), 400
+    row = storage.append_trace_result(
+        name=(body.get("name") or host).strip(),
+        host=host,
+        hops=body.get("hops"),
+        reached=bool(body.get("reached")),
+        note=(body.get("note") or "").strip(),
+        trace=body.get("trace") if isinstance(body.get("trace"), list) else None,
+    )
+    return jsonify({"saved": row})
+
+
+@app.get("/api/trace/results")
+def api_trace_results() -> Any:
+    return jsonify({"results": storage.load_trace_results()})
+
+
+@app.post("/api/export/trace")
+def api_export_trace() -> Any:
+    path = storage.write_export("trace", storage.render_trace_report())
+    return jsonify({"path": str(path), "count": len(storage.load_trace_results())})
 
 
 def _open_in_explorer(folder: Path) -> bool:

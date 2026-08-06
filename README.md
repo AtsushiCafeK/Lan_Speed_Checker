@@ -12,6 +12,7 @@ UI はアンバー・フォスファー(琥珀色 CRT)風の計測器デザイ�
 | --- | --- |
 | **計測** | iperf3 で UP / DOWN(`-R`)方向の帯域を円弧ゲージ表示 + `tracert` で経路表示。**実行時間を秒/分で指定**(5分・10分などの長時間計測)、**開始時刻の予約実行**対応 |
 | **Ping** | 登録先へ**連続 ping**。RTT(min/avg/max)・ロス率・応答ログをライブ表示。STOP で経路を自動取得しセッション記録として保存。**開始時刻の予約実行**対応 |
+| **経路** | `tracert` を独立実行。**単一IP**と**全登録先への一括実行**(並列)、到達/未到達判定、記録・**TXTエクスポート**。最大ホップ数を指定可 |
 | **一括** | `IP,メモ` を**複数行で一括登録** + 登録済み**全 IP へ指定回数ずつ一括 Ping**(台ごとに OK/NG 判定・記録保存) |
 | **履歴** | 帯域計測の履歴を推移グラフ + 一覧で表示。**TXT エクスポート**対応 |
 | **設定** | ゲージ上限(1G/2.5G/10G…)の変更、登録サーバーの管理、iperf3 検出状況の確認 |
@@ -109,6 +110,15 @@ iperf3 -s
 3. **■ STOP** — セッションを「記録」に保存。**「tracert も実行」に☑**を入れておくと、STOP 時に経路も取得して記録に含め、**TXTエクスポートにも経路ログが出力**されます(未チェックなら tracert は実行しません)
 4. **開始予約**: 時刻を指定して **予約** すると、その時刻に自動で連続 ping を START(**TXTエクスポート**は記録セクション右上のボタンから)
 
+### 経路(tracert)
+
+Ping とは独立した経路計測タブです。
+
+- **単一実行**: ホストを選択/入力 → **▶ 実行** で経路(ホップ一覧)を表示。「記録に保存」☑ならメモ付きで記録
+- **一括実行**: **▶ 全登録先へ実行** で登録済み全 IP へ tracert を**並列**実行。台ごとに ホップ数・**到達/未到達**を一覧表示(IP 宛は「その IP がホップに現れたか」で到達判定)
+- **最大ホップ**: 既定 30。**未到達ホストは tracert が最大ホップまで試すため時間がかかる**ので、LAN 中心なら 10〜15 に下げると高速
+- **記録 / TXTエクスポート**: セッションを `trace_results.csv` に保存し、経路ログ付きで TXT 出力
+
 ### 一括(まとめて登録 + 全台 Ping)
 
 **一括登録**: テキストエリアに 1 行 1 件で貼り付け → **＋一括登録**
@@ -199,7 +209,9 @@ poetry run pyinstaller build/NetSonde.spec
 | POST | `/api/measure` | 帯域(iperf3)+ 経路(tracert)。ブロッキング版(CLI/後方互換) |
 | POST | `/api/ping` | 単発 ping(1 回) |
 | POST | `/api/ping/batch` | 指定回数 ping の集計(一括タブ) |
-| POST | `/api/traceroute` | 経路のみ取得 |
+| POST | `/api/traceroute` | 経路のみ取得(`max_hops` 指定可) |
+| POST | `/api/trace/save` / GET `/api/trace/results` | 経路セッションの保存 / 取得 |
+| POST | `/api/export/trace` | 経路記録を TXT に書き出し |
 | POST | `/api/ping/save` | ping セッションを記録に保存 |
 | GET | `/api/ping/results` | ping 記録の取得 |
 | GET | `/api/results` | 帯域計測履歴の取得 |
@@ -216,6 +228,7 @@ poetry run pyinstaller build/NetSonde.spec
 | `servers.json` | 登録サーバー | `%APPDATA%\NetSonde\` |
 | `results.csv` | 帯域計測の履歴 | `%APPDATA%\NetSonde\` |
 | `ping_results.csv` | Ping / 一括のセッション記録 | `%APPDATA%\NetSonde\` |
+| `trace_results.csv` | 経路(tracert)のセッション記録 | `%APPDATA%\NetSonde\` |
 | `settings.json` | ゲージ上限など | `%APPDATA%\NetSonde\` |
 | `exports\*.txt` | TXT エクスポート出力 | `%APPDATA%\NetSonde\exports\` |
 

@@ -98,6 +98,24 @@ def test_render_results_report_includes_rows():
     assert "940.5 Mbps" in report
 
 
+def test_trace_results_append_load_and_report():
+    hops = [
+        {"hop": 1, "host": "gw", "ip": "192.168.1.1", "times_ms": [1, 1, 1], "timeout": False},
+        {"hop": 2, "host": "10.0.0.9", "ip": "10.0.0.9", "times_ms": [5, 6, 5], "timeout": False},
+    ]
+    storage.append_trace_result("core", "10.0.0.9", hops=2, reached=True, note="経路確認", trace=hops)
+    storage.append_trace_result("dead", "10.0.0.250", hops=None, reached=False, note="", trace=None)
+    rows = storage.load_trace_results()
+    assert len(rows) == 2
+    assert rows[0]["reached"] == "yes"
+    assert rows[1]["reached"] == "no"
+
+    report = storage.render_trace_report()
+    assert "経路 (tracert) 記録" in report
+    assert "到達" in report and "未到達" in report
+    assert "192.168.1.1" in report  # hop detail rendered
+
+
 def test_ping_result_with_trace_in_report():
     hops = [
         {"hop": 1, "host": "gw", "ip": "192.168.1.1", "times_ms": [1, 1, 1], "timeout": False},

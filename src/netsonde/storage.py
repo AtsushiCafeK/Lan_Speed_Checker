@@ -20,6 +20,7 @@ APP_NAME = "NetSonde"
 SERVERS_FILE = "servers.json"
 RESULTS_FILE = "results.csv"
 PING_RESULTS_FILE = "ping_results.csv"
+TRACE_RESULTS_FILE = "trace_results.csv"
 SETTINGS_FILE = "settings.json"
 
 DEFAULT_SETTINGS: dict[str, Any] = {"max_mbps": 1000}
@@ -48,6 +49,16 @@ PING_FIELDS = [
     "hops",
     "note",
     "trace",  # JSON-encoded traceroute hops (optional)
+]
+
+TRACE_FIELDS = [
+    "timestamp",
+    "name",
+    "host",
+    "hops",
+    "reached",
+    "note",
+    "trace",  # JSON-encoded traceroute hops
 ]
 
 
@@ -246,6 +257,45 @@ def load_ping_results() -> list[dict[str, Any]]:
 
 
 # --------------------------------------------------------------------------- #
+# Traceroute session records
+# --------------------------------------------------------------------------- #
+def append_trace_result(
+    name: str,
+    host: str,
+    hops: int | None,
+    reached: bool,
+    note: str = "",
+    trace: list[dict[str, Any]] | None = None,
+    timestamp: str | None = None,
+) -> dict[str, Any]:
+    row = {
+        "timestamp": timestamp or datetime.now().isoformat(timespec="seconds"),
+        "name": name,
+        "host": host,
+        "hops": "" if hops is None else hops,
+        "reached": "yes" if reached else "no",
+        "note": note or "",
+        "trace": json.dumps(trace, ensure_ascii=False) if trace else "",
+    }
+    path = _path(TRACE_RESULTS_FILE)
+    new_file = not path.is_file()
+    with path.open("a", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=TRACE_FIELDS)
+        if new_file:
+            writer.writeheader()
+        writer.writerow(row)
+    return row
+
+
+def load_trace_results() -> list[dict[str, Any]]:
+    path = _path(TRACE_RESULTS_FILE)
+    if not path.is_file():
+        return []
+    with path.open(newline="", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+# --------------------------------------------------------------------------- #
 # Text export (human-readable reports)
 # --------------------------------------------------------------------------- #
 EXPORTS_DIR = "exports"
@@ -260,6 +310,26 @@ def export_dir() -> Path:
 def _val(row: dict[str, Any], key: str, default: str = "--") -> str:
     v = row.get(key)
     return default if v is None or v == "" else str(v)
+
+
+def _hop_lines(trace_json: str, indent: str = "      ") -> list[str]:
+    """Render a JSON-encoded traceroute hop list as aligned text lines."""
+    try:
+        hops = json.loads(trace_json) if trace_json else []
+    except (json.JSONDecodeError, TypeError):
+        return []
+    lines = []
+    for h in hops:
+        times = (
+            "* * *"
+            if h.get("timeout")
+            else ("  ".join(f"{t}ms" for t in h.get("times_ms") or []) or "*")
+        )
+        host_ip = h.get("host") or "*"
+        if h.get("ip") and h.get("ip") != h.get("host"):
+            host_ip = f"{host_ip} [{h['ip']}]"
+        lines.append(f"{indent}{str(h.get('hop', '')):>2}  {host_ip:<28} {times}")
+    return lines
 
 
 def render_results_report() -> str:
@@ -310,23 +380,36 @@ def render_ping_report() -> str:
         )
         if r.get("note"):
             lines.append(f"    メモ: {r['note']}")
-        if r.get("trace"):
-            try:
-                hops = json.loads(r["trace"])
-            except (json.JSONDecodeError, TypeError):
-                hops = []
-            if hops:
-                lines.append("    経路 (tracert):")
-                for h in hops:
-                    times = (
-                        "* * *"
-                        if h.get("timeout")
-                        else ("  ".join(f"{t}ms" for t in h.get("times_ms") or []) or "*")
-                    )
-                    host_ip = h.get("host") or "*"
-                    if h.get("ip") and h.get("ip") != h.get("host"):
-                        host_ip = f"{host_ip} [{h['ip']}]"
-                    lines.append(f"      {str(h.get('hop', '')):>2}  {host_ip:<28} {times}")
+        hop_lines = _hop_lines(r.get("trace", ""))
+        if hop_lines:
+            lines.append("    経路 (tracert):")
+            lines.extend(hop_lines)
+        lines.append("")
+    return "\n".join(lines)
+
+
+def render_trace_report() -> str:
+    """Build a readable text report of the traceroute session records."""
+    rows = load_trace_results()
+    lines = [
+        "NetSonde — 経路 (tracert) 記録 (trace_results.csv)",
+        f"エクスポート日時: {datetime.now():%Y-%m-%d %H:%M:%S}",
+        f"件数: {len(rows)}",
+        "=" * 60,
+        "",
+    ]
+    if not rows:
+        lines.append("(記録なし)")
+    for r in rows:
+        ts = _val(r, "timestamp", "").replace("T", " ")
+        reached = "到達" if r.get("reached") == "yes" else "未到達"
+        lines.append(
+            f"[{ts}] {r.get('name') or r.get('host')} ({_val(r, 'host', '')})   "
+            f"ホップ: {_val(r, 'hops')}   {reached}"
+        )
+        if r.get("note"):
+            lines.append(f"    メモ: {r['note']}")
+        lines.extend(_hop_lines(r.get("trace", ""), indent="    "))
         lines.append("")
     return "\n".join(lines)
 

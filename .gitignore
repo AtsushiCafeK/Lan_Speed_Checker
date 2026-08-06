@@ -218,12 +218,12 @@ __marimo__/
 .streamlit/secrets.toml
 
 # ===== NetSonde project (overrides for the generic template above) =====
-# The template ignores build/ and *.spec; keep our PyInstaller entry + spec.
+# The template ignores build/ and *.spec; keep ONLY our entry + spec and keep
+# ignoring every PyInstaller work dir under build/ (dist/ stays ignored above).
 !build/
+build/*
 !build/netsonde_entry.py
 !build/NetSonde.spec
-# ...but still ignore the PyInstaller intermediate/work output (dist/ stays ignored above).
-build/_work/
 
 # Editors / OS
 .vscode/

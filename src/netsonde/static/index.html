@@ -169,6 +169,7 @@
   <div class="tabs">
     <button class="tab active" data-view="measure">計測</button>
     <button class="tab" data-view="ping">Ping</button>
+    <button class="tab" data-view="trace">経路</button>
     <button class="tab" data-view="batch">一括</button>
     <button class="tab" data-view="history">履歴</button>
     <button class="tab" data-view="settings">設定</button>
@@ -341,6 +342,78 @@
     </div>
   </section>
 
+  <!-- ============ TRACE (traceroute) ============ -->
+  <section class="view" id="view-trace">
+    <div class="panel">
+      <div class="row">
+        <div class="field">
+          <label>登録サーバー</label>
+          <select id="traceServerSelect"><option value="">— 直接入力 —</option></select>
+        </div>
+        <div class="field">
+          <label>ホスト / IP</label>
+          <input class="host" id="traceHost" placeholder="192.168.1.1" />
+        </div>
+        <div class="field">
+          <label>メモ</label>
+          <input id="traceNote" placeholder="経路確認" style="min-width:150px" />
+        </div>
+        <div class="field">
+          <label>最大ホップ</label>
+          <input class="dur" id="traceMaxHops" value="30" />
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--amber-dim)">
+          <input type="checkbox" id="traceSave" checked style="width:auto" /> 記録に保存
+        </label>
+        <button class="btn primary" id="traceRunBtn">▶ 実行</button>
+      </div>
+      <div class="banner" id="traceBanner"></div>
+    </div>
+
+    <div class="panel">
+      <div class="section-title">経路 (tracert)</div>
+      <table id="traceResultTable">
+        <thead><tr><th>#</th><th>ホスト</th><th>IP</th><th>応答</th></tr></thead>
+        <tbody><tr><td colspan="4" class="empty">未実行</td></tr></tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <div class="section-title">一括実行(登録先すべて)</div>
+      <div class="row">
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--amber-dim)">
+          <input type="checkbox" id="traceSweepSave" checked style="width:auto" /> 記録に保存
+        </label>
+        <button class="btn primary" id="traceSweepBtn">▶ 全登録先へ実行</button>
+        <button class="btn" id="traceSweepStop" disabled>■ 中止</button>
+      </div>
+      <p class="muted" style="margin-top:8px;font-size:11px">
+        複数を同時実行します。未到達ホストは tracert が最大ホップまで試すため時間がかかります —
+        LAN 中心なら上の「最大ホップ」を 10〜15 程度に下げると速くなります。
+      </p>
+      <div class="banner" id="traceSweepBanner"></div>
+      <table id="traceSweepTable" style="margin-top:12px">
+        <thead><tr><th>#</th><th>相手</th><th>ホスト</th><th>ホップ</th><th>到達</th></tr></thead>
+        <tbody><tr><td colspan="5" class="empty">登録先へ順に tracert を実行します(設定 / 一括タブで登録)</td></tr></tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <div class="title-row">
+        <div class="section-title">記録(セッション)</div>
+        <div class="actions">
+          <span class="export-msg" id="traceExportMsg"></span>
+          <button class="btn ghost" id="exportTrace">TXTエクスポート</button>
+          <button class="btn ghost" id="openExports3">フォルダを開く</button>
+        </div>
+      </div>
+      <table id="traceRecords">
+        <thead><tr><th>日時</th><th>相手</th><th>ホスト</th><th>ホップ</th><th>到達</th><th>メモ</th></tr></thead>
+        <tbody><tr><td colspan="6" class="empty">記録なし</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
   <!-- ============ BATCH (bulk register + sweep) ============ -->
   <section class="view" id="view-batch">
     <div class="panel">
@@ -476,6 +549,7 @@ document.querySelectorAll(".tab").forEach(tab => {
     document.getElementById("view-" + tab.dataset.view).classList.add("active");
     if (tab.dataset.view === "history") loadHistory();
     if (tab.dataset.view === "ping") loadPingRecords();
+    if (tab.dataset.view === "trace") { loadState(); loadTraceRecords(); }
     if (tab.dataset.view === "batch") loadState();
     if (tab.dataset.view === "settings") loadState();
   });
@@ -512,6 +586,8 @@ async function loadState() {
   serverSelect.innerHTML = '<option value="">— 直接入力 —</option>';
   const pingSelect = document.getElementById("pingServerSelect");
   pingSelect.innerHTML = '<option value="">— 直接入力 —</option>';
+  const traceSelect = document.getElementById("traceServerSelect");
+  traceSelect.innerHTML = '<option value="">— 直接入力 —</option>';
   const list = document.getElementById("serverList");
   list.innerHTML = "";
   (s.servers || []).forEach(sv => {
@@ -521,8 +597,8 @@ async function loadState() {
     o.textContent = `${sv.name} (${sv.host}:${sv.port})`;
     serverSelect.appendChild(o);
 
-    const po = o.cloneNode(true);
-    pingSelect.appendChild(po);
+    pingSelect.appendChild(o.cloneNode(true));
+    traceSelect.appendChild(o.cloneNode(true));
 
     const li = document.createElement("li");
     li.innerHTML = `<span>${sv.name} — <span class="muted">${sv.host}:${sv.port}</span></span>`;
@@ -545,7 +621,6 @@ async function loadState() {
   if (s.iperf && s.iperf.found) {
     st.innerHTML = '<span class="dot on"></span>iperf3 OK';
     detail.textContent = s.iperf.path;
-    detail.classList.remove("");
   } else {
     st.innerHTML = '<span class="dot off"></span>iperf3 未検出';
     detail.innerHTML = 'iperf3.exe が見つかりません。<a href="https://iperf.fr/iperf-download.php" style="color:var(--amber)">iperf.fr</a> から取得し、exe と同じフォルダに置くか PATH を通してください。';
@@ -1140,6 +1215,156 @@ makeScheduler("measureSchedule", "measureScheduleBtn", "measureSchedMsg", () => 
 makeScheduler("pingSchedule", "pingScheduleBtn", "pingSchedMsg", () => {
   if (!pingTimer) document.getElementById("pingStart").click();
 });
+
+// ---- Trace (経路) tab ----
+document.getElementById("traceServerSelect").addEventListener("change", (e) => {
+  const opt = e.target.selectedOptions[0];
+  if (opt && opt.value) document.getElementById("traceHost").value = opt.dataset.host;
+});
+
+function traceReached(hops, host) {
+  if (!hops.length) return false;
+  // For an IP target, "reached" means that exact IP replied as a hop (an
+  // intermediate router answering at the max-hop limit is NOT the target).
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) return hops.some(h => h.ip === host);
+  // For a hostname we can't compare IPs, so fall back to "last hop responded".
+  return !hops[hops.length - 1].timeout;
+}
+
+function fillTraceTable(tbody, hops, colspan, errMsg) {
+  if (hops && hops.length) {
+    tbody.innerHTML = "";
+    hops.forEach(h => {
+      const times = h.timeout ? "* * *" : (h.times_ms.map(t => t + "ms").join("  ") || "*");
+      const cls = h.timeout ? ' class="timeout"' : "";
+      tbody.innerHTML += `<tr><td>${h.hop}</td><td>${h.host || "*"}</td><td>${h.ip || "—"}</td><td${cls}><span class="hop-times">${times}</span></td></tr>`;
+    });
+  } else {
+    tbody.innerHTML = `<tr><td colspan="${colspan}" class="empty">${errMsg}</td></tr>`;
+  }
+}
+
+function traceMaxHops() { return Math.min(Math.max(parseInt(document.getElementById("traceMaxHops").value, 10) || 30, 1), 60); }
+
+async function fetchTrace(host) {
+  const r = await fetch("/api/traceroute", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({host, max_hops: traceMaxHops()})
+  });
+  return await r.json();
+}
+
+document.getElementById("traceRunBtn").addEventListener("click", async () => {
+  const host = document.getElementById("traceHost").value.trim();
+  const banner = document.getElementById("traceBanner");
+  if (!host) { banner.className = "banner show err"; banner.textContent = "ホストを入力してください。"; return; }
+  banner.className = "banner";
+  const tbody = document.querySelector("#traceResultTable tbody");
+  tbody.innerHTML = '<tr><td colspan="4" class="empty">実行中…</td></tr>';
+  const btn = document.getElementById("traceRunBtn"); btn.disabled = true; btn.textContent = "実行中…";
+  try {
+    const tr = await fetchTrace(host);
+    const hops = tr.hops || [];
+    fillTraceTable(tbody, tr.ok ? hops : null, 4, tr.error || "経路を取得できませんでした。");
+    if (tr.ok && hops.length) {
+      const reached = traceReached(hops, host);
+      banner.className = "banner show " + (reached ? "warn" : "err");
+      banner.textContent = reached ? `到達(${hops.length}ホップ)` : `未到達(${hops.length}ホップで停止)`;
+      if (document.getElementById("traceSave").checked) {
+        await fetch("/api/trace/save", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({name: host, host, hops: hops.length, reached, note: document.getElementById("traceNote").value.trim(), trace: hops})
+        });
+        loadTraceRecords();
+      }
+    } else {
+      banner.className = "banner show err"; banner.textContent = tr.error || "経路を取得できませんでした。";
+    }
+  } catch (e) {
+    banner.className = "banner show err"; banner.textContent = "実行に失敗しました: " + e;
+  } finally {
+    btn.disabled = false; btn.textContent = "▶ 実行";
+  }
+});
+
+let traceSweepAbort = false;
+document.getElementById("traceSweepStop").addEventListener("click", () => { traceSweepAbort = true; });
+
+document.getElementById("traceSweepBtn").addEventListener("click", async () => {
+  const banner = document.getElementById("traceSweepBanner");
+  const save = document.getElementById("traceSweepSave").checked;
+  const state = await (await fetch("/api/state")).json();
+  const targets = state.servers || [];
+  const tbody = document.querySelector("#traceSweepTable tbody");
+  if (!targets.length) { tbody.innerHTML = '<tr><td colspan="5" class="empty">登録先がありません。設定 / 一括タブで追加してください。</td></tr>'; return; }
+
+  traceSweepAbort = false;
+  document.getElementById("traceSweepBtn").disabled = true;
+  document.getElementById("traceSweepStop").disabled = false;
+  banner.className = "banner show warn"; banner.textContent = `実行中… (0 / ${targets.length})`;
+  tbody.innerHTML = "";
+  targets.forEach((t, i) => {
+    tbody.innerHTML += `<tr id="tsw-${i}" class="row-testing"><td>${i + 1}</td><td>${t.name || t.host}</td><td class="muted">${t.host}</td><td>—</td><td class="muted">待機</td></tr>`;
+  });
+
+  // Run several tracerts at once — a single unreachable host can take ~90s
+  // (Windows tracert sends 3 probes/hop), so serial would be unusable.
+  let next = 0, done = 0, reachedCount = 0;
+  const CONCURRENCY = 6;
+  async function worker() {
+    while (!traceSweepAbort) {
+      const i = next++;
+      if (i >= targets.length) return;
+      const t = targets[i];
+      const row = document.getElementById("tsw-" + i);
+      row.cells[4].textContent = "実行中…";
+      let tr;
+      try { tr = await fetchTrace(t.host); } catch (e) { tr = {ok: false, hops: []}; }
+      row.classList.remove("row-testing");
+      const hops = tr.hops || [];
+      const reached = tr.ok && traceReached(hops, t.host);
+      row.cells[3].textContent = (tr.ok && hops.length) ? hops.length : "--";
+      const j = row.cells[4];
+      if (reached) { j.textContent = "到達"; j.className = "judge-ok"; reachedCount++; }
+      else { j.textContent = tr.ok ? "未到達" : "失敗"; j.className = "judge-ng"; }
+      if (save && tr.ok && hops.length) {
+        fetch("/api/trace/save", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({name: t.name || t.host, host: t.host, hops: hops.length, reached, note: (t.name ? t.name + " " : "") + "(一括)", trace: hops})
+        });
+      }
+      done++; banner.textContent = `実行中… (${done} / ${targets.length})`;
+    }
+  }
+  await Promise.all(Array.from({length: Math.min(CONCURRENCY, targets.length)}, worker));
+  document.getElementById("traceSweepBtn").disabled = false;
+  document.getElementById("traceSweepStop").disabled = true;
+  banner.className = "banner show " + (reachedCount === targets.length && !traceSweepAbort ? "warn" : "err");
+  banner.textContent = `${traceSweepAbort ? "(中止) " : ""}完了: ${targets.length}件中 到達${reachedCount} / 未到達${targets.length - reachedCount}` + (save ? " — 記録に保存しました。" : "");
+  if (save) loadTraceRecords();
+});
+
+async function loadTraceRecords() {
+  const d = await (await fetch("/api/trace/results")).json();
+  const rows = d.results || [];
+  const tbody = document.querySelector("#traceRecords tbody");
+  tbody.innerHTML = "";
+  if (!rows.length) { tbody.innerHTML = '<tr><td colspan="6" class="empty">記録なし</td></tr>'; return; }
+  rows.slice().reverse().forEach(r => {
+    tbody.innerHTML += `<tr>
+      <td class="muted">${(r.timestamp || "").replace("T", " ")}</td>
+      <td>${r.name || r.host}</td>
+      <td class="muted">${r.host}</td>
+      <td>${r.hops || "--"}</td>
+      <td class="${r.reached === "yes" ? "judge-ok" : "judge-ng"}">${r.reached === "yes" ? "到達" : "未到達"}</td>
+      <td class="muted">${r.note || ""}</td>
+    </tr>`;
+  });
+}
+
+document.getElementById("exportTrace").addEventListener("click", () =>
+  exportTxt("trace", document.getElementById("traceExportMsg")));
+document.getElementById("openExports3").addEventListener("click", revealExports);
 
 // ---- init ----
 loadState();
