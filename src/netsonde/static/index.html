@@ -15,7 +15,39 @@
     --amber-faint: #40300f;
     --danger: #ff5a3c;
     --ok: #6bff9e;
+    --glow: rgba(255,176,0,0.55);   /* accent glow, themed per skin */
+    --scanline: rgba(0,0,0,0.16);
+    --vignette: rgba(0,0,0,0.55);
     --font: "Consolas", "DejaVu Sans Mono", "Courier New", monospace;
+  }
+  /* ===== Skins (variable overrides) ===== */
+  :root[data-skin="light"] {
+    --bg: #f3efe4;          /* warm cream */
+    --panel: #fffdf7;
+    --panel-edge: #d9cfb6;
+    --amber: #8a5a00;        /* dark amber = text + accent */
+    --amber-bright: #b3730a;
+    --amber-dim: #8f7a52;
+    --amber-faint: #e6dcc2;
+    --danger: #b3261e;
+    --ok: #1e7d34;
+    --glow: rgba(138,90,0,0.18);
+    --scanline: rgba(0,0,0,0.03);
+    --vignette: rgba(0,0,0,0.05);
+  }
+  :root[data-skin="green"] {
+    --bg: #030a05;
+    --panel: #08140b;
+    --panel-edge: #12401f;
+    --amber: #35ff9b;        /* phosphor green */
+    --amber-bright: #9dffcf;
+    --amber-dim: #1f7a4a;
+    --amber-faint: #103a22;
+    --danger: #ff5a3c;
+    --ok: #6bff9e;
+    --glow: rgba(53,255,155,0.5);
+    --scanline: rgba(0,0,0,0.16);
+    --vignette: rgba(0,0,0,0.55);
   }
   * { box-sizing: border-box; }
   html, body {
@@ -26,12 +58,12 @@
     font-size: 14px;
     letter-spacing: 0.02em;
   }
-  /* Warm phosphor vignette + faint scanlines */
+  /* Warm phosphor vignette + faint scanlines (themed) */
   body::before {
     content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 9999;
     background:
-      repeating-linear-gradient(0deg, rgba(0,0,0,0.16) 0px, rgba(0,0,0,0.16) 1px, transparent 2px, transparent 3px),
-      radial-gradient(120% 90% at 50% 12%, transparent 55%, rgba(0,0,0,0.55) 100%);
+      repeating-linear-gradient(0deg, var(--scanline) 0px, var(--scanline) 1px, transparent 2px, transparent 3px),
+      radial-gradient(120% 90% at 50% 12%, transparent 55%, var(--vignette) 100%);
   }
   .wrap { max-width: 900px; margin: 0 auto; padding: 18px 22px 40px; }
   header {
@@ -40,7 +72,7 @@
   }
   h1 {
     margin: 0; font-size: 26px; font-weight: 700; letter-spacing: 0.32em;
-    text-shadow: 0 0 8px rgba(255,176,0,0.55), 0 0 22px rgba(255,176,0,0.25);
+    text-shadow: 0 0 8px var(--glow), 0 0 22px var(--glow);
   }
   h1 .sub { font-size: 11px; letter-spacing: 0.3em; color: var(--amber-dim); display:block; }
   .status { font-size: 12px; text-align: right; }
@@ -485,6 +517,20 @@
       </p>
     </div>
     <div class="panel">
+      <div class="section-title">スキン(見た目)</div>
+      <div class="row">
+        <div class="field">
+          <label>テーマ</label>
+          <select id="skinSelect" style="width:220px">
+            <option value="amber">アンバー(既定・CRT風)</option>
+            <option value="light">ライト(明るいクリーム)</option>
+            <option value="green">グリーン(蛍光管風)</option>
+          </select>
+        </div>
+      </div>
+      <p class="muted" style="margin-top:8px;font-size:12px">選ぶと即時に切り替わり、自動保存されます。</p>
+    </div>
+    <div class="panel">
       <div class="section-title">登録サーバー</div>
       <ul class="server-list" id="serverList"></ul>
     </div>
@@ -574,6 +620,11 @@ async function loadState() {
   document.getElementById("maxMbps").value = maxMbps;
   updateScaleLabel();
 
+  // Apply saved skin (theme)
+  const skin = (s.settings && s.settings.skin) || "amber";
+  document.getElementById("skinSelect").value = skin;
+  document.documentElement.dataset.skin = skin;
+
   // servers dropdown + settings list
   serverSelect.innerHTML = '<option value="">— 直接入力 —</option>';
   const pingSelect = document.getElementById("pingServerSelect");
@@ -649,6 +700,24 @@ document.getElementById("saveSettings").addEventListener("click", async () => {
   const s = await r.json();
   maxMbps = s.settings.max_mbps;
   updateScaleLabel();
+});
+
+// ---- Skin (theme) ----
+function applySkin(skin) {
+  document.documentElement.dataset.skin = skin || "amber";
+  // Canvases are painted with JS colors, so repaint them for the new theme.
+  if (typeof loadHistory === "function") loadHistory();
+  if (pingState) drawPingChart();
+}
+document.getElementById("skinSelect").addEventListener("change", async (e) => {
+  const skin = e.target.value;
+  applySkin(skin);
+  try {
+    await fetch("/api/settings", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({skin})
+    });
+  } catch (err) { /* non-fatal; skin already applied in-session */ }
 });
 
 // ---- Measure ----
@@ -764,24 +833,31 @@ async function loadHistory() {
   drawChart(rows);
 }
 
+function themeColor(varName) {
+  return getComputedStyle(document.documentElement).getPropertyValue(varName).trim() || "#ffb000";
+}
+
 function drawChart(rows) {
   const cv = document.getElementById("chart");
   const ctx = cv.getContext("2d");
   const W = cv.width, H = cv.height, pad = 34;
+  const cAccent = themeColor("--amber"), cDim = themeColor("--amber-dim"),
+        cFaint = themeColor("--amber-faint"), cBright = themeColor("--amber-bright"),
+        cGlow = themeColor("--glow");
   ctx.clearRect(0, 0, W, H);
 
   const pts = rows.map(r => parseFloat(r.mbps)).filter(v => !isNaN(v));
-  ctx.strokeStyle = "#40300f"; ctx.lineWidth = 1;
+  ctx.strokeStyle = cFaint; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(pad, H - pad); ctx.lineTo(W - 8, H - pad);
   ctx.moveTo(pad, 8); ctx.lineTo(pad, H - pad); ctx.stroke();
 
   if (!pts.length) {
-    ctx.fillStyle = "#7a5410"; ctx.font = "12px monospace";
+    ctx.fillStyle = cDim; ctx.font = "12px monospace";
     ctx.fillText("データなし", W / 2 - 30, H / 2);
     return;
   }
   const peak = Math.max(...pts, 1);
-  ctx.fillStyle = "#7a5410"; ctx.font = "10px monospace";
+  ctx.fillStyle = cDim; ctx.font = "10px monospace";
   ctx.fillText(Math.round(peak) + " Mbps", 2, 12);
   ctx.fillText("0", pad - 12, H - pad + 4);
 
@@ -789,13 +865,13 @@ function drawChart(rows) {
   const x = i => pad + (n === 1 ? (W - pad - 20) / 2 : (i * (W - pad - 20)) / (n - 1));
   const y = v => (H - pad) - (v / peak) * (H - pad - 12);
 
-  ctx.strokeStyle = "#ffb000"; ctx.lineWidth = 2;
-  ctx.shadowColor = "rgba(255,176,0,0.6)"; ctx.shadowBlur = 8;
+  ctx.strokeStyle = cAccent; ctx.lineWidth = 2;
+  ctx.shadowColor = cGlow; ctx.shadowBlur = 8;
   ctx.beginPath();
   pts.forEach((v, i) => { i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)); });
   ctx.stroke();
   ctx.shadowBlur = 0;
-  ctx.fillStyle = "#ffcf6b";
+  ctx.fillStyle = cBright;
   pts.forEach((v, i) => { ctx.beginPath(); ctx.arc(x(i), y(v), 2.5, 0, 7); ctx.fill(); });
 }
 
@@ -851,18 +927,18 @@ function drawPingChart() {
   const W = cv.width, H = cv.height, pad = 24;
   ctx.clearRect(0, 0, W, H);
   const pts = pingState.series.slice(-120);
-  ctx.strokeStyle = "#40300f"; ctx.lineWidth = 1;
+  ctx.strokeStyle = themeColor("--amber-faint"); ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(pad, H - pad); ctx.lineTo(W - 6, H - pad); ctx.stroke();
   const vals = pts.filter(v => v != null);
   if (!vals.length) return;
   const peak = Math.max(...vals, 1);
-  ctx.fillStyle = "#7a5410"; ctx.font = "10px monospace";
+  ctx.fillStyle = themeColor("--amber-dim"); ctx.font = "10px monospace";
   ctx.fillText(Math.round(peak) + "ms", 2, 12);
   const n = pts.length;
   const x = i => pad + (n <= 1 ? 0 : (i * (W - pad - 12)) / (n - 1));
   const y = v => (H - pad) - (v / peak) * (H - pad - 12);
-  ctx.strokeStyle = "#ffb000"; ctx.lineWidth = 2;
-  ctx.shadowColor = "rgba(255,176,0,0.5)"; ctx.shadowBlur = 6;
+  ctx.strokeStyle = themeColor("--amber"); ctx.lineWidth = 2;
+  ctx.shadowColor = themeColor("--glow"); ctx.shadowBlur = 6;
   ctx.beginPath();
   let started = false;
   pts.forEach((v, i) => {
@@ -871,7 +947,7 @@ function drawPingChart() {
   });
   ctx.stroke(); ctx.shadowBlur = 0;
   // mark dropped packets in red
-  ctx.fillStyle = "#ff5a3c";
+  ctx.fillStyle = themeColor("--danger");
   pts.forEach((v, i) => { if (v == null) { ctx.fillRect(x(i) - 1, H - pad - 6, 2, 6); } });
 }
 

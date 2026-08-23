@@ -23,7 +23,7 @@ PING_RESULTS_FILE = "ping_results.csv"
 TRACE_RESULTS_FILE = "trace_results.csv"
 SETTINGS_FILE = "settings.json"
 
-DEFAULT_SETTINGS: dict[str, Any] = {"max_mbps": 1000}
+DEFAULT_SETTINGS: dict[str, Any] = {"max_mbps": 1000, "skin": "amber"}
 
 RESULT_FIELDS = [
     "timestamp",
@@ -540,12 +540,16 @@ def load_settings() -> dict[str, Any]:
 
 
 def save_settings(settings: dict[str, Any]) -> dict[str, Any]:
-    merged = dict(DEFAULT_SETTINGS)
+    # Merge onto the *existing* stored settings so partial updates (e.g. only
+    # {"skin": ...} or only {"max_mbps": ...}) don't clobber the other keys.
+    merged = load_settings()
     merged.update(settings or {})
     try:
         merged["max_mbps"] = max(1, int(merged.get("max_mbps", 1000)))
     except (TypeError, ValueError):
         merged["max_mbps"] = DEFAULT_SETTINGS["max_mbps"]
+    if not isinstance(merged.get("skin"), str):
+        merged["skin"] = DEFAULT_SETTINGS["skin"]
     _path(SETTINGS_FILE).write_text(
         json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8"
     )

@@ -56,6 +56,15 @@ def test_settings_rejects_invalid_max():
     assert saved["max_mbps"] == 1000
 
 
+def test_settings_default_skin_and_partial_update():
+    assert storage.load_settings()["skin"] == "amber"  # default
+    storage.save_settings({"max_mbps": 2500})
+    storage.save_settings({"skin": "light"})  # partial update must not clobber max_mbps
+    s = storage.load_settings()
+    assert s["max_mbps"] == 2500
+    assert s["skin"] == "light"
+
+
 def test_parse_bulk_servers_formats():
     text = """
     # コメント行は無視
