@@ -170,8 +170,7 @@
     <button class="tab active" data-view="measure">計測</button>
     <button class="tab" data-view="ping">Ping</button>
     <button class="tab" data-view="trace">経路</button>
-    <button class="tab" data-view="batch">一括</button>
-    <button class="tab" data-view="history">履歴</button>
+    <button class="tab" data-view="batch">一括登録</button>
     <button class="tab" data-view="settings">設定</button>
   </div>
 
@@ -242,7 +241,6 @@
           <table>
             <tr><td class="muted">上り Upload</td><td id="rSent">--</td></tr>
             <tr><td class="muted">下り Download</td><td id="rRecv">--</td></tr>
-            <tr><td class="muted">ホップ数</td><td id="rHops">--</td></tr>
           </table>
         </div>
       </div>
@@ -250,10 +248,21 @@
     </div>
 
     <div class="panel">
-      <div class="section-title">経路 (traceroute)</div>
-      <table id="traceTable">
-        <thead><tr><th>#</th><th>ホスト</th><th>IP</th><th>応答</th></tr></thead>
-        <tbody><tr><td colspan="4" class="empty">未計測</td></tr></tbody>
+      <div class="section-title">帯域の推移 (Mbps)</div>
+      <canvas id="chart" width="840" height="220"></canvas>
+    </div>
+    <div class="panel">
+      <div class="title-row">
+        <div class="section-title">計測履歴</div>
+        <div class="actions">
+          <span class="export-msg" id="histExportMsg"></span>
+          <button class="btn ghost" id="exportHistory">TXTエクスポート</button>
+          <button class="btn ghost" id="openExports1">フォルダを開く</button>
+        </div>
+      </div>
+      <table id="histTable">
+        <thead><tr><th>日時</th><th>サーバー</th><th>方向</th><th>Mbps</th><th>備考</th></tr></thead>
+        <tbody></tbody>
       </table>
     </div>
   </section>
@@ -324,6 +333,30 @@
         <tbody><tr><td colspan="4" class="empty">STOP 時に自動取得(手動は下のボタン)</td></tr></tbody>
       </table>
       <div style="margin-top:8px"><button class="btn ghost" id="pingTraceBtn">経路を取得</button></div>
+    </div>
+
+    <div class="panel">
+      <div class="section-title">一括Ping(登録先すべてへ)</div>
+      <div class="row">
+        <div class="field">
+          <label>回数 / 台</label>
+          <input class="dur" id="sweepCount" value="4" />
+        </div>
+        <div class="field">
+          <label>タイムアウト (ms)</label>
+          <input class="port" id="sweepTimeout" value="1000" />
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--amber-dim)">
+          <input type="checkbox" id="sweepSave" checked style="width:auto" /> 記録に保存
+        </label>
+        <button class="btn primary" id="sweepStart">▶ 一括Ping開始</button>
+        <button class="btn" id="sweepStop" disabled>■ 中止</button>
+      </div>
+      <div class="banner" id="sweepBanner"></div>
+      <table id="sweepTable" style="margin-top:12px">
+        <thead><tr><th>#</th><th>相手</th><th>ホスト</th><th>送/受</th><th>ロス</th><th>avg ms</th><th>判定</th></tr></thead>
+        <tbody><tr><td colspan="7" class="empty">登録先へ一括 Ping します(「一括登録」タブ / 設定タブで登録)</td></tr></tbody>
+      </table>
     </div>
 
     <div class="panel">
@@ -430,52 +463,9 @@
         <button class="btn primary" id="bulkRegister">＋ 一括登録</button>
         <span class="muted" id="bulkMsg" style="margin-left:10px;font-size:12px"></span>
       </div>
-    </div>
-
-    <div class="panel">
-      <div class="section-title">一括Ping(登録先すべてへ)</div>
-      <div class="row">
-        <div class="field">
-          <label>回数 / 台</label>
-          <input class="dur" id="sweepCount" value="4" />
-        </div>
-        <div class="field">
-          <label>タイムアウト (ms)</label>
-          <input class="port" id="sweepTimeout" value="1000" />
-        </div>
-        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--amber-dim)">
-          <input type="checkbox" id="sweepSave" checked style="width:auto" /> 記録に保存
-        </label>
-        <button class="btn primary" id="sweepStart">▶ 一括Ping開始</button>
-        <button class="btn" id="sweepStop" disabled>■ 中止</button>
-      </div>
-      <div class="banner" id="sweepBanner"></div>
-      <table id="sweepTable" style="margin-top:12px">
-        <thead><tr><th>#</th><th>相手</th><th>ホスト</th><th>送/受</th><th>ロス</th><th>avg ms</th><th>判定</th></tr></thead>
-        <tbody><tr><td colspan="7" class="empty">登録先へ一括 Ping します(設定タブ / 上の一括登録で追加)</td></tr></tbody>
-      </table>
-    </div>
-  </section>
-
-  <!-- ============ HISTORY ============ -->
-  <section class="view" id="view-history">
-    <div class="panel">
-      <div class="section-title">帯域の推移 (Mbps)</div>
-      <canvas id="chart" width="840" height="220"></canvas>
-    </div>
-    <div class="panel">
-      <div class="title-row">
-        <div class="section-title">計測履歴</div>
-        <div class="actions">
-          <span class="export-msg" id="histExportMsg"></span>
-          <button class="btn ghost" id="exportHistory">TXTエクスポート</button>
-          <button class="btn ghost" id="openExports1">フォルダを開く</button>
-        </div>
-      </div>
-      <table id="histTable">
-        <thead><tr><th>日時</th><th>サーバー</th><th>方向</th><th>Mbps</th><th>ホップ</th><th>備考</th></tr></thead>
-        <tbody></tbody>
-      </table>
+      <p class="muted" style="margin-top:10px;font-size:11px">
+        登録した相手先への一括 Ping は <strong>Ping タブ</strong>、一括 tracert は <strong>経路タブ</strong>から実行できます。
+      </p>
     </div>
   </section>
 
@@ -549,8 +539,8 @@ document.querySelectorAll(".tab").forEach(tab => {
     document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
     tab.classList.add("active");
     document.getElementById("view-" + tab.dataset.view).classList.add("active");
-    if (tab.dataset.view === "history") loadHistory();
-    if (tab.dataset.view === "ping") loadPingRecords();
+    if (tab.dataset.view === "measure") loadHistory();
+    if (tab.dataset.view === "ping") { loadState(); loadPingRecords(); }
     if (tab.dataset.view === "trace") { loadState(); loadTraceRecords(); }
     if (tab.dataset.view === "batch") loadState();
     if (tab.dataset.view === "settings") loadState();
@@ -677,9 +667,8 @@ document.getElementById("measureBtn").addEventListener("click", async () => {
   document.getElementById("mbpsNum").textContent = "--";
   document.getElementById("rSent").textContent = "…";
   document.getElementById("rRecv").textContent = "…";
-  document.getElementById("rHops").textContent = "…";
 
-  const phaseJp = p => ({ start: "準備", upload: "上り", download: "下り", traceroute: "経路" }[p] || "");
+  const phaseJp = p => ({ start: "準備", upload: "上り", download: "下り" }[p] || "");
   const fmtG = v => (v >= 100 ? Math.round(v) : v.toFixed(1));
 
   try {
@@ -709,7 +698,7 @@ document.getElementById("measureBtn").addEventListener("click", async () => {
         document.getElementById("scaleLabel").textContent = `${ph} 計測中 · 0–${maxMbps}`;
         btn.textContent = `計測中 ${ph}${p.current_mbps != null ? " " + fmtG(p.current_mbps) + " Mbps" : "…"}`;
       }
-      if (p.done) { renderMeasure(p); break; }
+      if (p.done) { renderMeasure(p); loadHistory(); break; }  // refresh in-tab history
     }
   } catch (e) {
     showBanner("err", "計測に失敗しました: " + e);
@@ -743,31 +732,11 @@ function renderMeasure(d) {
   document.getElementById("rSent").textContent = dirCell(up);
   document.getElementById("rRecv").textContent = dirCell(down);
 
-  const tr = d.traceroute || {};
-  const hops = tr.hops || [];
-  document.getElementById("rHops").textContent = tr.ok ? hops.length : "--";
-
-  const tbody = document.querySelector("#traceTable tbody");
-  tbody.innerHTML = "";
-  if (tr.ok && hops.length) {
-    hops.forEach(h => {
-      const times = h.timeout ? "* * *" : (h.times_ms.map(t => t + "ms").join("  ") || "*");
-      const cls = h.timeout ? ' class="timeout"' : "";
-      tbody.innerHTML += `<tr><td>${h.hop}</td><td>${h.host || "*"}</td><td>${h.ip || "—"}</td><td${cls}><span class="hop-times">${times}</span></td></tr>`;
-    });
-  } else {
-    tbody.innerHTML = `<tr><td colspan="4" class="empty">${tr.error || "経路を取得できませんでした。"}</td></tr>`;
-  }
-
-  // Banners
-  if (d.both_failed) {
-    showBanner("err", "帯域・経路の両方が失敗しました。ホスト/ポートや iperf3 サーバー起動状態を確認してください。");
-  } else if (!d.iperf_ok) {
+  // Banners (speed-only; 経路確認は経路タブへ)
+  if (!d.iperf_ok) {
     showBanner("err", "帯域計測に失敗: " + (d.iperf_error || "不明なエラー"));
   } else if (d.iperf_error) {
     showBanner("warn", "一部の方向が失敗: " + d.iperf_error);
-  } else if (!tr.ok) {
-    showBanner("warn", "経路取得に失敗: " + (tr.error || "不明なエラー"));
   } else {
     hideBanner();
   }
@@ -781,7 +750,7 @@ async function loadHistory() {
   const tbody = document.querySelector("#histTable tbody");
   tbody.innerHTML = "";
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="6" class="empty">履歴なし</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="empty">履歴なし</td></tr>';
   }
   rows.slice().reverse().forEach(row => {
     tbody.innerHTML += `<tr>
@@ -789,7 +758,6 @@ async function loadHistory() {
       <td>${row.name || row.host}</td>
       <td>${row.direction || ""}</td>
       <td>${row.mbps || "--"}</td>
-      <td>${row.hops || "--"}</td>
       <td class="muted">${row.error || ""}</td>
     </tr>`;
   });
@@ -1386,6 +1354,7 @@ document.getElementById("openExports3").addEventListener("click", () =>
 
 // ---- init ----
 loadState();
+loadHistory();  // 計測 tab is active by default; show its history immediately
 </script>
 </body>
 </html>

@@ -369,11 +369,7 @@ def _run_measurement(state, host, port, duration, direction, name) -> None:
             )
             state["download"] = download
 
-        state.update(phase="traceroute", current_mbps=None)
-        trace = probes.run_traceroute(host)
-        state["traceroute"] = trace
-        hop_count = len(trace.get("hops", [])) if trace.get("ok") else None
-
+        # 計測は速度専用。経路(traceroute)は経路タブで行う。
         for label, result in (("upload", upload), ("download", download)):
             if result is not None:
                 storage.append_result(
@@ -382,8 +378,8 @@ def _run_measurement(state, host, port, duration, direction, name) -> None:
                     port=port,
                     direction=label,
                     mbps=result.get("mbps"),
-                    hops=hop_count,
-                    error=result.get("error") or trace.get("error"),
+                    hops=None,
+                    error=result.get("error"),
                 )
 
         errors = []
@@ -396,7 +392,6 @@ def _run_measurement(state, host, port, duration, direction, name) -> None:
         )
         state["iperf_ok"] = bool(iperf_ok)
         state["iperf_error"] = " / ".join(errors) or None
-        state["both_failed"] = (not iperf_ok) and (not trace.get("ok"))
     except Exception as exc:  # defensive: never leave the UI polling forever
         state["error"] = str(exc)
     finally:

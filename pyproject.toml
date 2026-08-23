@@ -1,6 +1,6 @@
 [project]
 name = "netsonde"
-version = "0.2.2"
+version = "0.2.3"
 description = "LAN 帯域(iperf3)・経路(traceroute)・疎通(ping)を計測する Windows 11 向けデスクトップアプリ"
 authors = [
     {name = "Atsushi",email = "atsushi.shindo@it-libero.jp"}

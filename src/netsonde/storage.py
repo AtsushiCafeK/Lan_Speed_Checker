@@ -361,10 +361,7 @@ def render_results_report() -> str:
     for r in rows:
         ts = _val(r, "timestamp", "").replace("T", " ")
         lines.append(f"[{ts}] {r.get('name') or r.get('host')} ({_val(r, 'host', '')}:{_val(r, 'port', '')})")
-        lines.append(
-            f"    方向: {_val(r, 'direction', '-')}   "
-            f"帯域: {_val(r, 'mbps')} Mbps   ホップ: {_val(r, 'hops')}"
-        )
+        lines.append(f"    方向: {_val(r, 'direction', '-')}   帯域: {_val(r, 'mbps')} Mbps")
         if r.get("error"):
             lines.append(f"    エラー: {r['error']}")
         lines.append("")
