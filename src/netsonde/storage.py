@@ -302,7 +302,21 @@ EXPORTS_DIR = "exports"
 
 
 def export_dir() -> Path:
-    d = data_dir() / EXPORTS_DIR
+    """User-facing folder for exported .txt files.
+
+    Uses ``Documents\\NetSonde\\exports`` — user-facing and reliably openable in
+    Explorer (some machines refuse to open ``%APPDATA%`` subfolders in Explorer,
+    and Documents is easier for users to find than the hidden AppData folder).
+    App state (servers/results/settings) stays in :func:`data_dir`.
+    ``NETSONDE_DATA_DIR`` still redirects everything (used by the tests).
+    """
+    override = os.environ.get("NETSONDE_DATA_DIR")
+    if override:
+        base = Path(override)
+    else:
+        docs = Path.home() / "Documents"
+        base = (docs if docs.is_dir() else Path.home()) / APP_NAME
+    d = base / EXPORTS_DIR
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -411,6 +425,93 @@ def render_trace_report() -> str:
             lines.append(f"    メモ: {r['note']}")
         lines.extend(_hop_lines(r.get("trace", ""), indent="    "))
         lines.append("")
+    return "\n".join(lines)
+
+
+def render_route_compare() -> str:
+    """Route-only snapshot of all registered targets, for before/after diffing.
+
+    Deliberately excludes the *variable* parts (execution time, RTTs) and emits
+    only ``hop → IP`` per target, using the **latest** traceroute recorded for
+    each registered host. Two snapshots taken before and after a network change
+    diff cleanly — any difference is a real route change. Targets are sorted by
+    host so the output is order-independent.
+    """
+    latest: dict[str, dict[str, Any]] = {}
+    for r in load_trace_results():  # appended chronologically -> last wins
+        host = r.get("host")
+        if host:
+            latest[host] = r
+
+    servers = sorted(load_servers(), key=lambda s: str(s.get("host", "")))
+    lines = [
+        "NetSonde 経路比較(ルートのみ)",
+        "※ 応答時間・実行時刻は比較のため除外しています。",
+        "※ 変更前後でこのファイルを diff すると、差分＝経路の変化です。",
+        f"対象: {len(servers)} 件",
+        "=" * 50,
+        "",
+    ]
+    if not servers:
+        lines.append("(登録サーバーがありません)")
+    for s in servers:
+        host = str(s.get("host", ""))
+        name = s.get("name") or host
+        lines.append(f"[{name}] {host}")
+        rec = latest.get(host)
+        try:
+            hops = json.loads(rec["trace"]) if rec and rec.get("trace") else []
+        except (json.JSONDecodeError, TypeError):
+            hops = []
+        if not hops:
+            lines.append("   (経路記録なし — 先に「全登録先へ実行」してください)")
+        else:
+            for h in hops:
+                lines.append(f"   {str(h.get('hop', '')):>2}  {h.get('ip') or '*'}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def render_ping_compare() -> str:
+    """Reachability-only snapshot of all registered targets, for before/after diffing.
+
+    Like :func:`render_route_compare` but for ping: emits only 到達/未到達 per
+    target (based on whether the **latest** run for that host received any reply),
+    excluding the variable parts (RTTs, execution time, transient loss counts).
+    Two snapshots before and after a change diff cleanly — any difference is a
+    real reachability change. Sorted by host for order-independence.
+    """
+    latest: dict[str, dict[str, Any]] = {}
+    for r in load_ping_results():  # appended chronologically -> last wins
+        host = r.get("host")
+        if host:
+            latest[host] = r
+
+    servers = sorted(load_servers(), key=lambda s: str(s.get("host", "")))
+    lines = [
+        "NetSonde 疎通比較(到達可否のみ)",
+        "※ 応答時間・実行時刻・損失数は比較のため除外しています。",
+        "※ 変更前後でこのファイルを diff すると、差分＝疎通状態の変化です。",
+        f"対象: {len(servers)} 件",
+        "=" * 50,
+        "",
+    ]
+    if not servers:
+        lines.append("(登録サーバーがありません)")
+    for s in servers:
+        host = str(s.get("host", ""))
+        name = s.get("name") or host
+        rec = latest.get(host)
+        if not rec:
+            status = "(記録なし — 先に「全登録先へ一括Ping」してください)"
+        else:
+            try:
+                received = int(rec.get("received") or 0)
+            except (TypeError, ValueError):
+                received = 0
+            status = "到達" if received > 0 else "未到達"
+        lines.append(f"[{name}] {host}   {status}")
+    lines.append("")
     return "\n".join(lines)
 
 

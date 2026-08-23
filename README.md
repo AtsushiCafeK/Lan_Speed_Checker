@@ -12,8 +12,8 @@ UI はアンバー・フォスファー(琥珀色 CRT)風の計測器デザイ�
 | --- | --- |
 | **計測** | iperf3 で UP / DOWN(`-R`)方向の帯域を円弧ゲージ表示 + `tracert` で経路表示。**実行時間を秒/分で指定**(5分・10分などの長時間計測)、**開始時刻の予約実行**対応 |
 | **Ping** | 登録先へ**連続 ping**。RTT(min/avg/max)・ロス率・応答ログをライブ表示。STOP で経路を自動取得しセッション記録として保存。**開始時刻の予約実行**対応 |
-| **経路** | `tracert` を独立実行。**単一IP**と**全登録先への一括実行**(並列)、到達/未到達判定、記録・**TXTエクスポート**。最大ホップ数を指定可 |
-| **一括** | `IP,メモ` を**複数行で一括登録** + 登録済み**全 IP へ指定回数ずつ一括 Ping**(台ごとに OK/NG 判定・記録保存) |
+| **経路** | `tracert` を独立実行。**単一IP**と**全登録先への一括実行**(並列)、到達/未到達判定、記録・**TXTエクスポート**。最大ホップ数を指定可。**ルート比較用TXT**(時刻・応答時間を除いた hop→IP のみ)で NW 変更前後の経路差分を確認 |
+| **一括** | `IP,メモ` を**複数行で一括登録** + 登録済み**全 IP へ指定回数ずつ一括 Ping**(台ごとに OK/NG 判定・記録保存)。**疎通比較用TXT**(最新1回分の到達可否のみ)で NW 変更前後の疎通差分を確認 |
 | **履歴** | 帯域計測の履歴を推移グラフ + 一覧で表示。**TXT エクスポート**対応 |
 | **設定** | ゲージ上限(1G/2.5G/10G…)の変更、登録サーバーの管理、iperf3 検出状況の確認 |
 
@@ -118,6 +118,7 @@ Ping とは独立した経路計測タブです。
 - **一括実行**: **▶ 全登録先へ実行** で登録済み全 IP へ tracert を**並列**実行。台ごとに ホップ数・**到達/未到達**を一覧表示(IP 宛は「その IP がホップに現れたか」で到達判定)
 - **最大ホップ**: 既定 30。**未到達ホストは tracert が最大ホップまで試すため時間がかかる**ので、LAN 中心なら 10〜15 に下げると高速
 - **記録 / TXTエクスポート**: セッションを `trace_results.csv` に保存し、経路ログ付きで TXT 出力
+- **ルート比較用TXT(NW変更の前後確認)**: 登録先すべての**最新経路を1ファイルにマージ**し、**実行時刻・応答時間(変動値)を除いて `hop→IP` だけ**を出力。内容は決定的なので、変更前後で保存した2ファイルを `fc` / WinMerge 等で **diff すれば差分＝経路の変化**。手順:「全登録先へ実行」→「ルート比較用TXT」で before を保存 → NW 変更 → 同じ手順で after → 2つを diff
 
 ### 一括(まとめて登録 + 全台 Ping)
 
@@ -134,12 +135,14 @@ Ping とは独立した経路計測タブです。
 登録済みの全 IP へ順に ping し、台ごとに 送/受・ロス率・avg RTT・**判定(OK / 一部ロス / NG)** を一覧表示。
 完了時にサマリを表示し、「記録に保存」ON なら各台を `ping_results.csv` に保存。**■ 中止**で途中停止できます。
 
+**疎通比較用TXT(NW変更の前後確認)**: Ping タブ記録セクションの「疎通比較用TXT」で、登録先ごとに**最新1回分の到達可否(到達/未到達)だけ**を出力(応答時間・実行時刻・損失数などの変動値は除外)。経路の「ルート比較用TXT」と同じ発想で、**変更前後の2ファイルを diff すれば差分＝疎通状態の変化**。手順:「全登録先へ一括Ping」→「疎通比較用TXT」で before → NW 変更 → 同手順で after → diff。
+
 ### 履歴 / 設定
 
 - **履歴**: 帯域計測の Mbps 推移グラフと明細一覧。**TXTエクスポート**で読みやすい整形テキストを保存(Ping タブの記録も同様にエクスポート可)
 - **設定**: ゲージ上限(Mbps)の変更、登録サーバーの一覧・削除、iperf3 検出状況
 
-> エクスポートした `.txt` は `%APPDATA%\NetSonde\exports\` に保存されます(「フォルダを開く」ボタンで一発表示)。UTF-8(BOM 付き)+ CRLF なので、メモ帳でそのまま開けます。
+> エクスポートした `.txt` は **`ドキュメント\NetSonde\exports\`**(`%USERPROFILE%\Documents\NetSonde\exports`)に保存されます(「フォルダを開く」ボタンで一発表示)。UTF-8(BOM 付き)+ CRLF なので、メモ帳でそのまま開けます。
 
 ---
 
@@ -212,10 +215,12 @@ poetry run pyinstaller build/NetSonde.spec
 | POST | `/api/traceroute` | 経路のみ取得(`max_hops` 指定可) |
 | POST | `/api/trace/save` / GET `/api/trace/results` | 経路セッションの保存 / 取得 |
 | POST | `/api/export/trace` | 経路記録を TXT に書き出し |
+| POST | `/api/export/routes` | ルート比較用 TXT(hop→IP のみ・変動値除外)を書き出し |
 | POST | `/api/ping/save` | ping セッションを記録に保存 |
 | GET | `/api/ping/results` | ping 記録の取得 |
 | GET | `/api/results` | 帯域計測履歴の取得 |
 | POST | `/api/export/history` / `/api/export/ping` | 履歴 / 記録を TXT に書き出し |
+| POST | `/api/export/ping-compare` | 疎通比較用 TXT(到達可否のみ・変動値除外)を書き出し |
 | POST | `/api/export/reveal` | エクスポートフォルダを開く |
 | POST | `/api/servers` / DELETE | サーバー追加 / 削除 |
 | POST | `/api/servers/bulk` | サーバー一括登録 |
@@ -230,7 +235,7 @@ poetry run pyinstaller build/NetSonde.spec
 | `ping_results.csv` | Ping / 一括のセッション記録 | `%APPDATA%\NetSonde\` |
 | `trace_results.csv` | 経路(tracert)のセッション記録 | `%APPDATA%\NetSonde\` |
 | `settings.json` | ゲージ上限など | `%APPDATA%\NetSonde\` |
-| `exports\*.txt` | TXT エクスポート出力 | `%APPDATA%\NetSonde\exports\` |
+| `exports\*.txt` | TXT エクスポート出力 | `ドキュメント\NetSonde\exports\`(`%USERPROFILE%\Documents\NetSonde\exports`) |
 
 ### ディレクトリ構成
 

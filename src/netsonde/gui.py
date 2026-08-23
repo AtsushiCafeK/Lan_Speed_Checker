@@ -202,32 +202,46 @@ def api_export_trace() -> Any:
     return jsonify({"path": str(path), "count": len(storage.load_trace_results())})
 
 
-def _open_in_explorer(folder: Path) -> bool:
-    """Open *folder* in Windows Explorer. Returns whether it opened.
+@app.post("/api/export/routes")
+def api_export_routes() -> Any:
+    # Route-only snapshot (no timestamps/RTT) for diffing routes before/after a change.
+    path = storage.write_export("routes", storage.render_route_compare())
+    return jsonify({"path": str(path), "count": len(storage.load_servers())})
 
-    ``os.startfile`` is the canonical way and — unlike ``explorer.exe`` — raises
-    on real failure, giving us a true success signal. ``CoInitialize`` is a
-    defensive no-op guard for the Flask worker thread. Falls back to ``cmd start``
-    (handles spaces in the path) if ``os.startfile`` is unavailable/raises.
+
+@app.post("/api/export/ping-compare")
+def api_export_ping_compare() -> Any:
+    # Reachability-only snapshot (no timestamps/RTT) for diffing 疎通 before/after.
+    path = storage.write_export("ping_compare", storage.render_ping_compare())
+    return jsonify({"path": str(path), "count": len(storage.load_servers())})
+
+
+def _open_in_explorer(folder: Path) -> bool:
+    """Open *folder* in Windows Explorer, launching explorer.exe in its own process.
+
+    This endpoint runs on a Flask worker thread, where ``os.startfile`` /
+    ShellExecute can report success without actually opening a window. Spawning
+    ``explorer.exe`` as a separate process avoids that thread's shell/COM state.
+    ``os.startfile`` is kept only as a last-resort fallback. The caller also
+    returns the path so the UI can show it if the window doesn't surface.
     """
     path = os.path.normpath(str(folder))
+    # Open the folder directly so the user lands inside it and sees the .txt
+    # files (exports live under Documents\NetSonde\exports, which Explorer opens
+    # fine). Fall back to /select (opens the parent with the folder highlighted),
+    # then os.startfile.
     try:
-        import ctypes
-
-        ctypes.windll.ole32.CoInitialize(None)  # type: ignore[attr-defined]
-    except Exception:
-        pass
-    try:
-        os.startfile(path)  # type: ignore[attr-defined]  # Windows only
+        subprocess.Popen(["explorer", path])
         return True
     except OSError:
         pass
     try:
-        subprocess.run(
-            ["cmd", "/c", "start", "", path],
-            check=False,
-            creationflags=probes.CREATE_NO_WINDOW,
-        )
+        subprocess.Popen(f'explorer /select,"{path}"')
+        return True
+    except OSError:
+        pass
+    try:
+        os.startfile(path)  # type: ignore[attr-defined]  # Windows only
         return True
     except OSError:
         return False

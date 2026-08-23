@@ -116,6 +116,49 @@ def test_trace_results_append_load_and_report():
     assert "192.168.1.1" in report  # hop detail rendered
 
 
+def test_render_route_compare_is_route_only_and_latest():
+    storage.add_server("router", "192.168.1.1", 5201)
+    storage.add_server("nas", "192.168.1.20", 5201)  # no trace record -> "記録なし"
+    # older record for router, then a newer one that should win
+    storage.append_trace_result(
+        "router", "192.168.1.1", hops=1, reached=True,
+        trace=[{"hop": 1, "host": "x", "ip": "10.9.9.9", "times_ms": [9], "timeout": False}],
+    )
+    storage.append_trace_result(
+        "router", "192.168.1.1", hops=2, reached=True,
+        trace=[
+            {"hop": 1, "host": "gw", "ip": "192.168.1.254", "times_ms": [1, 1, 1], "timeout": False},
+            {"hop": 2, "host": "*", "ip": None, "times_ms": [], "timeout": True},
+        ],
+    )
+    out = storage.render_route_compare()
+    assert "経路比較" in out
+    assert "192.168.1.254" in out          # latest route
+    assert "10.9.9.9" not in out           # older record superseded
+    assert " 2  *" in out                  # timeout hop kept as * (route shape)
+    assert "ms" not in out and "RTT" not in out and "エクスポート日時" not in out  # variable data excluded
+    assert "(経路記録なし" in out          # nas has no trace
+
+
+def test_render_ping_compare_reachability_only():
+    storage.add_server("router", "192.168.1.1", 5201)
+    storage.add_server("dead", "192.168.1.9", 5201)
+    storage.add_server("nas", "192.168.1.20", 5201)  # no ping record -> 記録なし
+    # older record says dead reachable; newer says unreachable -> newer wins
+    storage.append_ping_result("router", "192.168.1.1", sent=4, received=4, loss_pct=0.0,
+                               rtt_min=1, rtt_avg=2, rtt_max=3, hops=None)
+    storage.append_ping_result("dead", "192.168.1.9", sent=4, received=2, loss_pct=50.0,
+                               rtt_min=1, rtt_avg=1, rtt_max=1, hops=None)
+    storage.append_ping_result("dead", "192.168.1.9", sent=4, received=0, loss_pct=100.0,
+                               rtt_min=None, rtt_avg=None, rtt_max=None, hops=None)
+    out = storage.render_ping_compare()
+    assert "疎通比較" in out
+    assert "[router] 192.168.1.1   到達" in out
+    assert "[dead] 192.168.1.9   未到達" in out       # latest run superseded the reachable one
+    assert "記録なし" in out                           # nas
+    assert "ms" not in out and "RTT" not in out and "ロス:" not in out  # variable data excluded
+
+
 def test_ping_result_with_trace_in_report():
     hops = [
         {"hop": 1, "host": "gw", "ip": "192.168.1.1", "times_ms": [1, 1, 1], "timeout": False},

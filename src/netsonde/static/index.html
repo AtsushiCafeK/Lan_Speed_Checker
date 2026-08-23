@@ -331,6 +331,7 @@
         <div class="section-title">記録(セッション)</div>
         <div class="actions">
           <span class="export-msg" id="pingExportMsg"></span>
+          <button class="btn ghost" id="exportPingCompare" title="登録先ごとに最新1回分の到達可否だけ(応答時間・時刻は除外)。変更前後の diff 用">疎通比較用TXT</button>
           <button class="btn ghost" id="exportPing">TXTエクスポート</button>
           <button class="btn ghost" id="openExports2">フォルダを開く</button>
         </div>
@@ -403,6 +404,7 @@
         <div class="section-title">記録(セッション)</div>
         <div class="actions">
           <span class="export-msg" id="traceExportMsg"></span>
+          <button class="btn ghost" id="exportRoutes" title="時刻・応答時間を除いた、経路(hop→IP)だけのテキスト。変更前後の diff 用">ルート比較用TXT</button>
           <button class="btn ghost" id="exportTrace">TXTエクスポート</button>
           <button class="btn ghost" id="openExports3">フォルダを開く</button>
         </div>
@@ -1156,14 +1158,27 @@ async function exportTxt(kind, msgEl) {
     msgEl.textContent = "エクスポートに失敗しました。";
   }
 }
-async function revealExports() { try { await fetch("/api/export/reveal", {method: "POST"}); } catch (e) {} }
+async function revealExports(msgEl) {
+  try {
+    const d = await (await fetch("/api/export/reveal", {method: "POST"})).json();
+    // Always show the path so the folder is reachable even if the window
+    // doesn't come to the foreground.
+    if (msgEl) { msgEl.textContent = "保存先: " + d.path; msgEl.title = d.path; }
+  } catch (e) {
+    if (msgEl) msgEl.textContent = "フォルダを開けませんでした。";
+  }
+}
 
 document.getElementById("exportHistory").addEventListener("click", () =>
   exportTxt("history", document.getElementById("histExportMsg")));
 document.getElementById("exportPing").addEventListener("click", () =>
   exportTxt("ping", document.getElementById("pingExportMsg")));
-document.getElementById("openExports1").addEventListener("click", revealExports);
-document.getElementById("openExports2").addEventListener("click", revealExports);
+document.getElementById("exportPingCompare").addEventListener("click", () =>
+  exportTxt("ping-compare", document.getElementById("pingExportMsg")));
+document.getElementById("openExports1").addEventListener("click", () =>
+  revealExports(document.getElementById("histExportMsg")));
+document.getElementById("openExports2").addEventListener("click", () =>
+  revealExports(document.getElementById("pingExportMsg")));
 
 // ---- Scheduled start (予約実行) ----
 function pad2(n) { return String(n).padStart(2, "0"); }
@@ -1364,7 +1379,10 @@ async function loadTraceRecords() {
 
 document.getElementById("exportTrace").addEventListener("click", () =>
   exportTxt("trace", document.getElementById("traceExportMsg")));
-document.getElementById("openExports3").addEventListener("click", revealExports);
+document.getElementById("exportRoutes").addEventListener("click", () =>
+  exportTxt("routes", document.getElementById("traceExportMsg")));
+document.getElementById("openExports3").addEventListener("click", () =>
+  revealExports(document.getElementById("traceExportMsg")));
 
 // ---- init ----
 loadState();
